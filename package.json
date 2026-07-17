@@ -1,0 +1,66 @@
+{
+  "name": "queren-fba",
+  "version": "1.0.0",
+  "description": "Control de inversión FBA",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "dist": "electron-vite build && cross-env npm_config_build_from_source=false CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --dir",
+    "dist:portable": "electron-vite build && cross-env npm_config_build_from_source=false CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder"
+  },
+  "devDependencies": {
+    "@electron-toolkit/tsconfig": "^1.0.1",
+    "@types/better-sqlite3": "^7.6.12",
+    "@types/node": "^20.14.5",
+    "@types/papaparse": "^5.3.14",
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "cross-env": "^10.1.0",
+    "electron": "^31.7.7",
+    "electron-builder": "^24.13.3",
+    "electron-vite": "^2.3.0",
+    "typescript": "^5.5.2",
+    "vite": "^5.3.1"
+  },
+  "dependencies": {
+    "@electron-toolkit/utils": "^3.0.0",
+    "@formkit/auto-animate": "^0.10.0",
+    "@vitejs/plugin-react": "^4.3.1",
+    "autoprefixer": "^10.5.3",
+    "better-sqlite3": "^12.11.1",
+    "framer-motion": "^12.42.2",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.8",
+    "lucide-react": "^0.400.0",
+    "papaparse": "^5.4.1",
+    "postcss": "^8.5.19",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.24.0",
+    "recharts": "^2.12.7",
+    "tailwindcss": "^3.4.19"
+  },
+  "build": {
+    "appId": "com.queren.fba",
+    "productName": "Queren FBA",
+    "npmRebuild": false,
+    "asar": true,
+    "files": [
+      "out/**/*",
+      "node_modules/better-sqlite3/**/*"
+    ],
+    "asarUnpack": [
+      "node_modules/better-sqlite3/**/*.node"
+    ],
+    "win": {
+      "target": "portable",
+      "sign": false,
+      "signingHashAlgorithms": null
+    },
+    "extraMetadata": {
+      "main": "out/main/index.js"
+    }
+  }
+}

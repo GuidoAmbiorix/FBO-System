@@ -1,0 +1,24 @@
+const FRANQUEO = 192
+const TARIFAS = {
+  america: [990,1350,1450,1650,1870,1900,2100,2300,2500,2700,2900,3150,3400,3500,3750,3900,4100,4300,4500,4700,4900,5100,5200,5350,5600,5900,6100,6300,6500,6700,6950,7100,7300,7500,7700,7900,8150,8300,8550,8700,8950,9150,9350,9500,9750,9900,10100,10350,10550,10700,10950,11100,11350,11500,11700,11950,12150,12300,12550,12750],
+  europa:  [1350,1650,2000,2100,2300,2450,2650,2850,3100,3300,3500,3750,3950,4200,4400,4650,4850,5100,5300,5500,5700,5950,6150,6350,6600,6800,7050,7250,7500,7700,7900,8150,8350,8600,8800,9000,9250,9450,9700,9900,10150,10350,10550,10800,11000,11250,11450,11660,11900,12100,12300,12550,12750,13000,13200,13450,13650,13850,14100,14300],
+  resto:   [1550,1850,2150,2200,2450,2650,2900,3200,3450,3750,4000,4400,4650,4950,5200,5500,5750,6050,6300,6600,6850,7150,7450,7700,7950,8250,8550,8800,9100,9350,9600,9900,10200,10450,10750,11000,11250,11650,11950,12100,12350,12750,13050,13200,13450,13900,14150,14400,14650,14950,15250,15650,15900,16150,16450,16750,17000,17250,17550,17800]
+}
+
+function tarifaCaja(kg: number, region: string): number {
+  const tabla = TARIFAS[region as keyof typeof TARIFAS] || TARIFAS.america
+  if (kg <= 0) return 0
+  const idx = Math.min(Math.ceil(kg / 0.5), 60) - 1
+  return tabla[idx] + FRANQUEO
+}
+
+export function costoEnvioINPOSDOM(kgTotal: number, region: string): { cajas: number; costoDOP: number } {
+  kgTotal = Math.max(kgTotal || 0, 0)
+  if (kgTotal === 0) return { cajas: 0, costoDOP: 0 }
+  const cajasLlenas = Math.floor(kgTotal / 30)
+  const resto = +(kgTotal - cajasLlenas * 30).toFixed(3)
+  let costo = cajasLlenas * tarifaCaja(30, region)
+  let cajas = cajasLlenas
+  if (resto > 0) { costo += tarifaCaja(resto, region); cajas += 1 }
+  return { cajas, costoDOP: costo }
+}
