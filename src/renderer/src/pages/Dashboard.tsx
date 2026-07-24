@@ -7,6 +7,7 @@ import {
   Archive, RotateCcw, Scissors
 } from 'lucide-react'
 import { nUSD, pct } from '../lib/formatters'
+import { getCountry, needsExchangeRate } from '../lib/countries'
 import { useMotionValue, useTransform, animate as fmAnimate } from 'framer-motion'
 import ReactECharts from 'echarts-for-react'
 
@@ -166,6 +167,9 @@ export default function Dashboard() {
   if (!stats) return null
 
   const tasa = parseFloat(stats.config.tasa_usd_dop || '60')
+  const paisCode = stats.config.pais || 'US'
+  const country = getCountry(paisCode)
+  const showLocal = needsExchangeRate(paisCode)
   const repRetiro = parseFloat(stats.config.reparto_retiro || '40')
   const repReinv = parseFloat(stats.config.reparto_reinv || '40')
   const repReserva = parseFloat(stats.config.reparto_reserva || '20')
@@ -353,7 +357,7 @@ export default function Dashboard() {
 
       {/* KPI row */}
       <div className="grid grid-cols-4 gap-3 mb-4">
-        <KpiCard label={t('dashboard.kpi.investment')} value={stats.inversionTotal} sub={tasa > 0 ? `RD$${(stats.inversionTotal * tasa).toLocaleString('en-US', { maximumFractionDigits: 0 })}` : ''} icon={<Package size={15} />} color="#3B82F6" />
+        <KpiCard label={t('dashboard.kpi.investment')} value={stats.inversionTotal} sub={showLocal && tasa > 0 ? `${country.symbol}${(stats.inversionTotal * tasa).toLocaleString('en-US', { maximumFractionDigits: 0 })}` : ''} icon={<Package size={15} />} color="#3B82F6" />
         <KpiCard label={t('dashboard.kpi.amazonIncome')} value={stats.netoLiquidaciones} sub={`${stats.numLiquidaciones} liq.`} icon={<BarChart2 size={15} />} color="#10B981" />
         <KpiCard label={t('dashboard.kpi.estimatedProfit')} value={stats.gananciaEstimada} sub={`${t('dashboard.kpi.margin')} ${pct(margenPct)}`} icon={gananciaPositiva ? <TrendingUp size={15} /> : <TrendingDown size={15} />} color={gananciaPositiva ? '#10B981' : '#EF4444'} signed />
         <KpiCard label={t('dashboard.kpi.totalWithdrawn')} value={stats.totalRetirosUSD} sub={t('dashboard.kpi.withdrawalsRegistered')} icon={<DollarSign size={15} />} color="#8B5CF6" />

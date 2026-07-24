@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Plus, Trash2, Package, Edit3, X, Check, AlertTriangle, RefreshCw, Scissors, Lock, RotateCcw } from 'lucide-react'
-import { nUSD, nDOP } from '../lib/formatters'
+import { nUSD } from '../lib/formatters'
 import { costoEnvioINPOSDOM } from '../lib/inposdom'
+import { getCountry, needsExchangeRate } from '../lib/countries'
 
 interface Producto {
   id: string
@@ -90,6 +91,7 @@ export default function Productos() {
   const [saving, setSaving] = useState(false)
   const [editId, setEditId] = useState<string | null>(null)
   const [tasa, setTasa] = useState(60)
+  const [pais, setPais] = useState('US')
   const [reparto, setReparto] = useState({ retiro: 40, reinv: 40, reserva: 20 })
   const [registrando, setRegistrando] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<{ title: string; body: string; onOk: () => void } | null>(null)
@@ -108,6 +110,7 @@ export default function Productos() {
       setRetiradoMap(retirados as Record<string, number>)
       setProductos(prods as Producto[])
       const c = cfg as Record<string, string>
+      setPais(c.pais || 'US')
       setTasa(parseFloat(c.tasa_usd_dop || '60'))
       setReparto({
         retiro: parseFloat(c.reparto_retiro || '40'),
@@ -352,7 +355,7 @@ export default function Productos() {
                     <input className={inputCls} style={inputStyle} type="number" min="0" value={form.unidades} onChange={e => setF('unidades', e.target.value)} placeholder="0" />
                   </div>
                   <div>
-                    <label className={labelCls}>{t('productos.totalCostDOP')}</label>
+                    <label className={labelCls}>{t('productos.totalCostLocal', { symbol: getCountry(pais).symbol })}</label>
                     <input className={inputCls} style={inputStyle} type="number" step="0.01" value={form.costo_dop} onChange={e => setF('costo_dop', e.target.value)} placeholder="0.00" />
                   </div>
                   <div>
@@ -372,7 +375,7 @@ export default function Productos() {
                     <input className={inputCls} style={inputStyle} type="number" step="0.01" value={form.etiqueta_usd} onChange={e => setF('etiqueta_usd', e.target.value)} placeholder="0.00" />
                   </div>
                   <div>
-                    <label className={labelCls}>{t('productos.manualShipping')}</label>
+                    <label className={labelCls}>{t('productos.manualShipping', { symbol: getCountry(pais).symbol })}</label>
                     <input className={inputCls} style={inputStyle} type="number" step="0.01" value={form.envio_manual_dop} onChange={e => setF('envio_manual_dop', e.target.value)} placeholder={t('productos.manualShippingPlaceholder')} />
                   </div>
                   <div>
@@ -411,7 +414,7 @@ export default function Productos() {
                     className="rounded-xl p-4 mb-4 flex gap-5 flex-wrap"
                     style={{ background: 'rgba(59,130,246,0.06)', border: '1px solid rgba(59,130,246,0.15)' }}
                   >
-                    <CalcItem label={t('productos.calc.inposdomShipping')} value={`RD$${inposdom.costoDOP.toLocaleString('en-US', { maximumFractionDigits: 0 })}`} sub={`${inposdom.cajas} ${inposdom.cajas !== 1 ? t('productos.calc.boxesPlural') : t('productos.calc.boxes')}`} />
+                    <CalcItem label={t('productos.calc.inposdomShipping')} value={`${getCountry(pais).symbol}${inposdom.costoDOP.toLocaleString('en-US', { maximumFractionDigits: 0 })}`} sub={`${inposdom.cajas} ${inposdom.cajas !== 1 ? t('productos.calc.boxesPlural') : t('productos.calc.boxes')}`} />
                     <CalcItem label={t('productos.calc.usedShipping')} value={nUSD(envioUSD)} />
                     <CalcItem label={t('productos.calc.costPerUnit')} value={nUSD(costoUnit)} color="#60A5FA" />
                     <CalcItem
@@ -561,7 +564,7 @@ export default function Productos() {
                     <td className="px-3 py-3 text-right">
                       <div className="font-mono font-semibold text-slate-200">{nUSD(inv)}</div>
                       <div className="text-[11px] text-slate-500">{nUSD(invUnit)}/u</div>
-                      <div className="text-[11px] text-slate-600">RD${p.costo_dop.toLocaleString('en-US', { maximumFractionDigits: 0 })}</div>
+                      {needsExchangeRate(pais) && <div className="text-[11px] text-slate-600">{getCountry(pais).symbol}{p.costo_dop.toLocaleString('en-US', { maximumFractionDigits: 0 })}</div>}
                     </td>
 
                     {/* Precio / Margen */}

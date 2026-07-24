@@ -4,6 +4,7 @@ import { motion } from 'framer-motion'
 import { Trash2, DollarSign } from 'lucide-react'
 import { nUSD } from '../lib/formatters'
 import { useMotionValue, useTransform, animate as fmAnimate } from 'framer-motion'
+import { getCountry, needsExchangeRate } from '../lib/countries'
 
 interface Retiro {
   id: string
@@ -56,12 +57,15 @@ export default function Retiros() {
   const { t } = useTranslation()
   const [retiros, setRetiros] = useState<Retiro[]>([])
   const [tasa, setTasa] = useState(60)
+  const [pais, setPais] = useState('US')
   const [loading, setLoading] = useState(true)
 
   const load = () => {
     Promise.all([window.api.retiros.list(), window.api.config.get()]).then(([r, cfg]) => {
       setRetiros(r as Retiro[])
-      setTasa(parseFloat((cfg as Record<string, string>).tasa_usd_dop || '60'))
+      const c = cfg as Record<string, string>
+      setTasa(parseFloat(c.tasa_usd_dop || '60'))
+      setPais(c.pais || 'US')
       setLoading(false)
     })
   }
@@ -75,6 +79,8 @@ export default function Retiros() {
   }
 
   const total = retiros.reduce((a, r) => a + r.monto_usd, 0)
+  const country = getCountry(pais)
+  const showLocal = needsExchangeRate(pais)
 
   if (loading) {
     return (
@@ -97,11 +103,8 @@ export default function Retiros() {
       <div className="mb-6">
         <h1 className="text-xl font-bold text-slate-100 tracking-tight">{t('retiros.title')}</h1>
         <div className="text-sm text-slate-500 mt-1">
-          {t('retiros.count', {
-            count: retiros.length,
-            usd: <span key="usd" className="font-mono text-emerald-400">{nUSD(total)}</span>,
-            dop: <span key="dop">RD${(total * tasa).toLocaleString('en-US', { maximumFractionDigits: 0 })}</span>
-          })}
+          {retiros.length} {t('retiros.title').toLowerCase()} · Total: <span className="font-mono text-emerald-400">{nUSD(total)}</span>
+          {showLocal && <span> ≈ {country.symbol}{(total * tasa).toLocaleString('en-US', { maximumFractionDigits: 0 })}</span>}
         </div>
         <div className="mt-2 text-[11px] text-slate-600 flex items-center gap-1.5">
           <DollarSign size={11} />
@@ -111,7 +114,7 @@ export default function Retiros() {
 
       {/* Summary KPIs */}
       {retiros.length > 0 && (
-        <div className="grid grid-cols-3 gap-3 mb-3.5">
+        <div className={`grid ${showLocal ? 'grid-cols-3' : 'grid-cols-2'} gap-3 mb-3.5`}>
           <motion.div
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
@@ -126,20 +129,22 @@ export default function Retiros() {
               <AnimatedNumber value={total} />
             </div>
           </motion.div>
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1 }}
-            whileHover={{ y: -2 }}
-            className="bg-slate-900 rounded-2xl p-4 relative overflow-hidden"
-            style={{ border: '1px solid rgba(59,130,246,0.12)' }}
-          >
-            <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, #F59E0B, #EF4444)' }} />
-            <div className="text-[11px] text-slate-500 mb-2">{t('retiros.totalDOP')}</div>
-            <div className="font-mono text-xl font-semibold text-amber-400">
-              <AnimatedNumber value={total * tasa} prefix="RD$" />
-            </div>
-          </motion.div>
+          {showLocal && (
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.1 }}
+              whileHover={{ y: -2 }}
+              className="bg-slate-900 rounded-2xl p-4 relative overflow-hidden"
+              style={{ border: '1px solid rgba(59,130,246,0.12)' }}
+            >
+              <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, #F59E0B, #EF4444)' }} />
+              <div className="text-[11px] text-slate-500 mb-2">{t('retiros.totalLocal', { currency: country.currency })}</div>
+              <div className="font-mono text-xl font-semibold text-amber-400">
+                <AnimatedNumber value={total * tasa} prefix={country.symbol} />
+              </div>
+            </motion.div>
+          )}
           <motion.div
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
@@ -179,7 +184,7 @@ export default function Retiros() {
                 <tr style={{ background: 'rgba(15,23,42,0.6)' }}>
                   <Th>{t('retiros.table.date')}</Th>
                   <Th align="right">{t('retiros.table.amountUSD')}</Th>
-                  <Th align="right">{t('retiros.table.amountDOP')}</Th>
+                  {showLocal && <Th align="right">{t('retiros.table.amountLocal', { currency: country.currency })}</Th>}
                   <Th>{t('retiros.table.note')}</Th>
                   <Th></Th>
                 </tr>
@@ -194,9 +199,11 @@ export default function Retiros() {
                   >
                     <Td>{r.fecha}</Td>
                     <Td align="right" mono color="#10B981" weight={600}>{nUSD(r.monto_usd)}</Td>
-                    <Td align="right" mono color="#F59E0B">
-                      RD${(r.monto_usd * tasa).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </Td>
+                    {showLocal && (
+                      <Td align="right" mono color="#F59E0B">
+                        {country.symbol}{(r.monto_usd * tasa).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </Td>
+                    )}
                     <Td>{r.nota || <span className="text-slate-500">—</span>}</Td>
                     <Td>
                       <motion.button

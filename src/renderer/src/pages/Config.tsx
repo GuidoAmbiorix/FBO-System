@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Save, Check, AlertCircle, Key, ShieldCheck, Clock, Globe } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import i18n from '../i18n'
+import { COUNTRIES, getCountry, needsExchangeRate } from '../lib/countries'
 
 type LicenseMode =
   | { mode: 'active'; key: string; expiresAt: string | null }
@@ -41,7 +42,8 @@ export default function Config() {
     nombre_negocio: '',
     reparto_retiro: '',
     reparto_reinv: '',
-    reparto_reserva: ''
+    reparto_reserva: '',
+    pais: 'US'
   })
   const [lang, setLang] = useState<'en' | 'es'>('en')
   const [saved, setSaved] = useState(false)
@@ -65,7 +67,8 @@ export default function Config() {
         nombre_negocio: c.nombre_negocio || '',
         reparto_retiro: c.reparto_retiro || '40',
         reparto_reinv: c.reparto_reinv || '40',
-        reparto_reserva: c.reparto_reserva || '20'
+        reparto_reserva: c.reparto_reserva || '20',
+        pais: c.pais || 'US'
       })
       setLang((c.idioma as 'en' | 'es') || 'en')
       setLicenseMode(lm as LicenseMode)
@@ -97,12 +100,14 @@ export default function Config() {
       setError(t('config.distributionErrorVal', { total: totalReparto }))
       return
     }
+    const country = getCountry(form.pais)
     await window.api.config.set({
-      tasa_usd_dop: form.tasa_usd_dop,
+      tasa_usd_dop: country.currency === 'USD' ? '1' : form.tasa_usd_dop,
       nombre_negocio: form.nombre_negocio,
       reparto_retiro: form.reparto_retiro,
       reparto_reinv: form.reparto_reinv,
-      reparto_reserva: form.reparto_reserva
+      reparto_reserva: form.reparto_reserva,
+      pais: form.pais
     })
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
@@ -210,23 +215,41 @@ export default function Config() {
             />
           </div>
 
-          <div>
-            <label className={labelCls}>{t('config.exchangeRate')}</label>
-            <div className="flex items-center gap-3">
-              <span className="text-sm text-slate-500 font-medium">RD$</span>
-              <input
-                className={inputCls}
-                style={{ ...inputStyle, width: 140 }}
-                type="number"
-                step="0.01"
-                min="1"
-                value={form.tasa_usd_dop}
-                onChange={e => setF('tasa_usd_dop', e.target.value)}
-                placeholder="60.00"
-              />
-              <span className="text-sm text-slate-500 font-medium whitespace-nowrap">{t('config.perDollar')}</span>
-            </div>
+          <div className="mb-4">
+            <label className={labelCls}>{t('config.country')}</label>
+            <select
+              className={inputCls}
+              style={inputStyle}
+              value={form.pais}
+              onChange={e => setF('pais', e.target.value)}
+            >
+              {COUNTRIES.map(c => (
+                <option key={c.code} value={c.code}>
+                  {c.name} ({c.currency})
+                </option>
+              ))}
+            </select>
           </div>
+
+          {needsExchangeRate(form.pais) && (
+            <div>
+              <label className={labelCls}>{t('config.exchangeRate')} (USD/{getCountry(form.pais).currency})</label>
+              <div className="flex items-center gap-3">
+                <span className="text-sm text-slate-500 font-medium">{getCountry(form.pais).symbol}</span>
+                <input
+                  className={inputCls}
+                  style={{ ...inputStyle, width: 140 }}
+                  type="number"
+                  step="0.01"
+                  min="1"
+                  value={form.tasa_usd_dop}
+                  onChange={e => setF('tasa_usd_dop', e.target.value)}
+                  placeholder="60.00"
+                />
+                <span className="text-sm text-slate-500 font-medium whitespace-nowrap">{t('config.perDollar')}</span>
+              </div>
+            </div>
+          )}
         </motion.div>
 
         {/* Reparto */}

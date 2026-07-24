@@ -123,6 +123,7 @@ function runMigrations(db: Database.Database): void {
   insertConfig.run('reparto_reinv', '40')
   insertConfig.run('reparto_reserva', '20')
   insertConfig.run('idioma', 'en')
+  insertConfig.run('pais', 'US')
 
   // Migration: update Spanish default business name to English
   db.prepare("UPDATE config SET valor = 'My FBA Business' WHERE clave = 'nombre_negocio' AND valor = 'Mi negocio FBA'").run()

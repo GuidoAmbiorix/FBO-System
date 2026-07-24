@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Plus, Trash2, Wallet, X, Edit3, Check } from 'lucide-react'
 import { nUSD, hoy } from '../lib/formatters'
+import { getCountry, needsExchangeRate } from '../lib/countries'
 
 interface Gasto {
   id: string
@@ -71,6 +72,7 @@ export default function Gastos() {
   const { t } = useTranslation()
   const [gastos, setGastos] = useState<Gasto[]>([])
   const [tasa, setTasa] = useState(60)
+  const [pais, setPais] = useState('US')
   const [loading, setLoading] = useState(true)
   const [showForm, setShowForm] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -80,7 +82,9 @@ export default function Gastos() {
   const load = () => {
     Promise.all([window.api.gastos.list(), window.api.config.get()]).then(([g, cfg]) => {
       setGastos(g as Gasto[])
-      setTasa(parseFloat((cfg as Record<string, string>).tasa_usd_dop || '60'))
+      const c = cfg as Record<string, string>
+      setTasa(parseFloat(c.tasa_usd_dop || '60'))
+      setPais(c.pais || 'US')
       setLoading(false)
     })
   }
@@ -165,7 +169,7 @@ export default function Gastos() {
         <div>
           <h1 className="text-xl font-bold text-slate-100 tracking-tight">{t('gastos.title')}</h1>
           <div className="text-sm text-slate-500 mt-1">
-            {t('gastos.count', { count: gastos.length, amount: <span key="amt" className="font-mono text-red-400">{nUSD(totalUSD)}</span> })}
+            {gastos.length} {t('gastos.title').toLowerCase()} · Total: <span className="font-mono text-red-400">{nUSD(totalUSD)}</span>
           </div>
         </div>
         <motion.button
@@ -223,7 +227,7 @@ export default function Gastos() {
                       disabled={form.categoria === 'envio-fba'}
                     >
                       <option value="USD">USD</option>
-                      <option value="DOP">DOP</option>
+                      {needsExchangeRate(pais) && <option value="DOP">{getCountry(pais).currency}</option>}
                     </select>
                   </div>
                 </div>
@@ -231,7 +235,7 @@ export default function Gastos() {
                 {form.categoria === 'envio-fba' ? (
                   <div className="grid grid-cols-2 gap-3 mb-3">
                     <div>
-                      <label className={labelCls}>{t('gastos.shippingCost')}</label>
+                      <label className={labelCls}>{t('gastos.shippingCost', { symbol: getCountry(pais).symbol })}</label>
                       <input className={inputCls} style={inputStyle} type="number" step="0.01" value={form.envio_dop} onChange={e => setF('envio_dop', e.target.value)} placeholder="0.00" />
                     </div>
                     <div>
@@ -315,8 +319,8 @@ export default function Gastos() {
                     <Td>{g.descripcion || <span className="text-slate-500">—</span>}</Td>
                     <Td align="right" mono>
                       {g.categoria === 'envio-fba'
-                        ? `RD$${g.envio_dop.toLocaleString()} + US$${g.etiqueta_usd}`
-                        : `${g.moneda === 'DOP' ? 'RD$' : 'US$'}${g.monto.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
+                        ? `${getCountry(pais).symbol}${g.envio_dop.toLocaleString()} + US$${g.etiqueta_usd}`
+                        : `${g.moneda === 'DOP' ? getCountry(pais).symbol : 'US$'}${g.monto.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
                       }
                     </Td>
                     <Td align="right" mono color="#EF4444">{nUSD(toUSD(g))}</Td>

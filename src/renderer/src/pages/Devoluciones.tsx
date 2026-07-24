@@ -125,7 +125,7 @@ export default function Devoluciones() {
         <div>
           <h1 className="text-xl font-bold text-slate-100 tracking-tight">{t('devoluciones.title')}</h1>
           <div className="text-sm text-slate-500 mt-1">
-            {t('devoluciones.count', { count: devoluciones.length, amount: <span key="amt" className="font-mono text-red-400">{nUSD(totalDev)}</span> })}
+            {devoluciones.length} {t('devoluciones.title').toLowerCase()} · Total: <span className="font-mono text-red-400">{nUSD(totalDev)}</span>
           </div>
         </div>
         <motion.button
