@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Save, Check, AlertCircle, Wifi, WifiOff, Key, Loader2, ExternalLink } from 'lucide-react'
+import { Save, Check, AlertCircle, Key, ShieldCheck, Clock, Globe } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import i18n from '../i18n'
+
+type LicenseMode =
+  | { mode: 'active'; key: string; expiresAt: string | null }
+  | { mode: 'trial'; daysLeft: number }
+  | { mode: 'expired' }
+  | { mode: 'invalid'; message: string }
+  | null
 
 const page = {
   initial: { opacity: 0, y: 8 },
@@ -25,18 +34,8 @@ const inputCls = "w-full rounded-xl px-3 py-2.5 text-sm text-slate-100 placehold
 const inputStyle = { border: '1px solid rgba(59,130,246,0.15)' }
 const labelCls = "text-xs text-slate-400 font-medium mb-2 block"
 
-const MARKETPLACES = [
-  { id: 'ATVPDKIKX0DER', label: 'US (amazon.com)' },
-  { id: 'A2EUQ1WTGCTBG2', label: 'CA (amazon.ca)' },
-  { id: 'A1AM78C64UM0Y8', label: 'MX (amazon.com.mx)' },
-  { id: 'A1F83G8C2ARO7P', label: 'UK (amazon.co.uk)' },
-  { id: 'A1PA6795UKMFR9', label: 'DE (amazon.de)' },
-  { id: 'A13V1IB3VIYZZH', label: 'FR (amazon.fr)' },
-  { id: 'APJ6JRA9NG5V4', label: 'IT (amazon.it)' },
-  { id: 'A1RKKUPIHCS9HS', label: 'ES (amazon.es)' },
-]
-
 export default function Config() {
+  const { t } = useTranslation()
   const [form, setForm] = useState({
     tasa_usd_dop: '',
     nombre_negocio: '',
@@ -44,30 +43,23 @@ export default function Config() {
     reparto_reinv: '',
     reparto_reserva: ''
   })
-  const [apiForm, setApiForm] = useState({
-    api_sp_client_id: '',
-    api_sp_client_secret: '',
-    api_sp_refresh_token: '',
-    api_sp_marketplace_id: 'ATVPDKIKX0DER',
-    api_sp_region: 'na',
-    api_keepa_key: ''
-  })
+  const [lang, setLang] = useState<'en' | 'es'>('en')
   const [saved, setSaved] = useState(false)
-  const [apiSaved, setApiSaved] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
-
-  // Test states
-  const [spTest, setSpTest] = useState<{ status: 'idle' | 'testing' | 'ok' | 'fail'; msg: string }>({ status: 'idle', msg: '' })
-  const [keepaTest, setKeepaTest] = useState<{ status: 'idle' | 'testing' | 'ok' | 'fail'; msg: string; tokens?: number }>({ status: 'idle', msg: '' })
+  const [licenseMode, setLicenseMode] = useState<LicenseMode>(null)
+  const [licenseKey, setLicenseKey] = useState('')
+  const [licenseActivating, setLicenseActivating] = useState(false)
+  const [licenseMsg, setLicenseMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [machineId, setMachineId] = useState('')
 
   useEffect(() => {
     Promise.all([
       window.api.config.get(),
-      window.api.apiConfig.get()
-    ]).then(([cfg, apiCfg]) => {
+      window.api.license.check(),
+      window.api.license.getMachineId()
+    ]).then(([cfg, lm, mid]) => {
       const c = cfg as Record<string, string>
-      const a = apiCfg as Record<string, string>
       setForm({
         tasa_usd_dop: c.tasa_usd_dop || '60.00',
         nombre_negocio: c.nombre_negocio || '',
@@ -75,14 +67,9 @@ export default function Config() {
         reparto_reinv: c.reparto_reinv || '40',
         reparto_reserva: c.reparto_reserva || '20'
       })
-      setApiForm({
-        api_sp_client_id: a.api_sp_client_id || '',
-        api_sp_client_secret: a.api_sp_client_secret || '',
-        api_sp_refresh_token: a.api_sp_refresh_token || '',
-        api_sp_marketplace_id: a.api_sp_marketplace_id || 'ATVPDKIKX0DER',
-        api_sp_region: a.api_sp_region || 'na',
-        api_keepa_key: a.api_keepa_key || ''
-      })
+      setLang((c.idioma as 'en' | 'es') || 'en')
+      setLicenseMode(lm as LicenseMode)
+      setMachineId(mid as string)
       setLoading(false)
     })
   }, [])
@@ -93,20 +80,21 @@ export default function Config() {
     setError('')
   }
 
-  const setAF = (k: string, v: string) => {
-    setApiForm(f => ({ ...f, [k]: v }))
-    setApiSaved(false)
-  }
-
   const totalReparto =
     parseInt(form.reparto_retiro || '0') +
     parseInt(form.reparto_reinv || '0') +
     parseInt(form.reparto_reserva || '0')
 
+  const handleLangChange = async (newLang: 'en' | 'es') => {
+    setLang(newLang)
+    await i18n.changeLanguage(newLang)
+    await window.api.config.set({ idioma: newLang })
+  }
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
     if (totalReparto !== 100) {
-      setError(`Los porcentajes de reparto deben sumar 100% (actualmente: ${totalReparto}%)`)
+      setError(t('config.distributionErrorVal', { total: totalReparto }))
       return
     }
     await window.api.config.set({
@@ -120,34 +108,33 @@ export default function Config() {
     setTimeout(() => setSaved(false), 2000)
   }
 
-  const handleSaveApi = async (e: React.FormEvent) => {
-    e.preventDefault()
-    await window.api.apiConfig.set(apiForm)
-    setApiSaved(true)
-    setTimeout(() => setApiSaved(false), 2000)
+  const formatKey = (raw: string) => {
+    const clean = raw.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 16)
+    const parts = clean.match(/.{1,4}/g) || []
+    return parts.join('-')
   }
 
-  const handleTestSP = async () => {
-    setSpTest({ status: 'testing', msg: 'Conectando...' })
-    try {
-      const result = await window.api.spApi.test() as { ok: boolean; message: string }
-      setSpTest({ status: result.ok ? 'ok' : 'fail', msg: result.message })
-    } catch (e) {
-      setSpTest({ status: 'fail', msg: (e as Error).message })
+  const handleActivate = async () => {
+    const clean = licenseKey.replace(/-/g, '')
+    if (clean.length !== 16) {
+      setLicenseMsg({ ok: false, text: t('config.license.incompleteKey') })
+      return
     }
-  }
-
-  const handleTestKeepa = async () => {
-    setKeepaTest({ status: 'testing', msg: 'Conectando...' })
+    setLicenseActivating(true)
+    setLicenseMsg(null)
     try {
-      const result = await window.api.keepa.test() as { ok: boolean; message: string; tokensLeft?: number }
-      setKeepaTest({
-        status: result.ok ? 'ok' : 'fail',
-        msg: result.message,
-        tokens: result.tokensLeft
-      })
-    } catch (e) {
-      setKeepaTest({ status: 'fail', msg: (e as Error).message })
+      const result = await window.api.license.activate(licenseKey) as LicenseMode
+      setLicenseMode(result)
+      if (result?.mode === 'active') {
+        setLicenseMsg({ ok: true, text: t('config.license.success') })
+        setLicenseKey('')
+      } else {
+        setLicenseMsg({ ok: false, text: (result as { mode: 'invalid'; message: string })?.message || t('config.license.error') })
+      }
+    } catch {
+      setLicenseMsg({ ok: false, text: t('config.license.error') })
+    } finally {
+      setLicenseActivating(false)
     }
   }
 
@@ -160,24 +147,48 @@ export default function Config() {
         </div>
         <Skeleton className="h-48 rounded-2xl mb-3.5" />
         <Skeleton className="h-56 rounded-2xl mb-3.5" />
-        <Skeleton className="h-64 rounded-2xl mb-3.5" />
       </motion.div>
     )
   }
 
-  const spConfigured = !!(apiForm.api_sp_client_id && apiForm.api_sp_client_secret && apiForm.api_sp_refresh_token)
-  const keepaConfigured = !!apiForm.api_keepa_key
-
   return (
     <motion.div {...page} className="p-6 max-w-2xl mx-auto">
-      {/* Header */}
       <div className="mb-6">
-        <h1 className="text-xl font-bold text-slate-100 tracking-tight">Configuración</h1>
-        <div className="text-sm text-slate-500 mt-1">Ajustes generales y conexiones API</div>
+        <h1 className="text-xl font-bold text-slate-100 tracking-tight">{t('config.title')}</h1>
+        <div className="text-sm text-slate-500 mt-1">{t('config.subtitle')}</div>
       </div>
 
-      {/* ═══ GENERAL ═══ */}
+      {/* Language switcher */}
+      <motion.div
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="bg-slate-900 rounded-2xl p-4 mb-3.5 relative overflow-hidden flex items-center justify-between"
+        style={{ border: '1px solid rgba(59,130,246,0.12)' }}
+      >
+        <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, #3B82F6, #8B5CF6)' }} />
+        <div className="flex items-center gap-2">
+          <Globe size={14} className="text-blue-400" />
+          <span className="text-sm font-semibold text-slate-200">{t('config.language')}</span>
+        </div>
+        <div className="flex gap-1 p-1 rounded-xl" style={{ background: '#070C18', border: '1px solid rgba(59,130,246,0.12)' }}>
+          {(['en', 'es'] as const).map(l => (
+            <button
+              key={l}
+              onClick={() => handleLangChange(l)}
+              className="px-4 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150"
+              style={lang === l
+                ? { background: '#3B82F6', color: '#fff' }
+                : { color: '#475569' }
+              }
+            >
+              {l === 'en' ? '🇺🇸 English' : '🇩🇴 Español'}
+            </button>
+          ))}
+        </div>
+      </motion.div>
+
       <form onSubmit={handleSave}>
+        {/* General */}
         <motion.div
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
@@ -186,21 +197,21 @@ export default function Config() {
           style={{ border: '1px solid rgba(59,130,246,0.12)' }}
         >
           <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, #3B82F6, #8B5CF6)' }} />
-          <div className="text-sm font-semibold text-slate-200 mb-5">General</div>
+          <div className="text-sm font-semibold text-slate-200 mb-5">{t('config.general')}</div>
 
           <div className="mb-4">
-            <label className={labelCls}>Nombre del negocio</label>
+            <label className={labelCls}>{t('config.businessName')}</label>
             <input
               className={inputCls}
               style={inputStyle}
               value={form.nombre_negocio}
               onChange={e => setF('nombre_negocio', e.target.value)}
-              placeholder="Mi negocio FBA"
+              placeholder={t('config.businessNamePlaceholder')}
             />
           </div>
 
           <div>
-            <label className={labelCls}>Tasa de cambio USD/DOP</label>
+            <label className={labelCls}>{t('config.exchangeRate')}</label>
             <div className="flex items-center gap-3">
               <span className="text-sm text-slate-500 font-medium">RD$</span>
               <input
@@ -213,7 +224,7 @@ export default function Config() {
                 onChange={e => setF('tasa_usd_dop', e.target.value)}
                 placeholder="60.00"
               />
-              <span className="text-sm text-slate-500 font-medium whitespace-nowrap">por US$1</span>
+              <span className="text-sm text-slate-500 font-medium whitespace-nowrap">{t('config.perDollar')}</span>
             </div>
           </div>
         </motion.div>
@@ -236,7 +247,7 @@ export default function Config() {
           />
 
           <div className="flex justify-between items-center mb-5">
-            <div className="text-sm font-semibold text-slate-200">Reparto de ganancias</div>
+            <div className="text-sm font-semibold text-slate-200">{t('config.profitDistribution')}</div>
             <div
               className="font-mono text-xs font-semibold px-3 py-1.5 rounded-xl"
               style={{
@@ -245,14 +256,14 @@ export default function Config() {
                 border: totalReparto === 100 ? '1px solid rgba(16,185,129,0.20)' : '1px solid rgba(239,68,68,0.20)'
               }}
             >
-              {totalReparto}% / 100%
+              {t('config.distributionTotal', { pct: totalReparto })}
             </div>
           </div>
 
           <div className="grid grid-cols-3 gap-4 mb-5">
-            <RepartoInput label="Retiro personal" color="#10B981" value={form.reparto_retiro} onChange={v => setF('reparto_retiro', v)} />
-            <RepartoInput label="Reinversión" color="#3B82F6" value={form.reparto_reinv} onChange={v => setF('reparto_reinv', v)} />
-            <RepartoInput label="Reserva" color="#F59E0B" value={form.reparto_reserva} onChange={v => setF('reparto_reserva', v)} />
+            <RepartoInput label={t('config.withdrawal')} color="#10B981" value={form.reparto_retiro} onChange={v => setF('reparto_retiro', v)} />
+            <RepartoInput label={t('config.reinvestment')} color="#3B82F6" value={form.reparto_reinv} onChange={v => setF('reparto_reinv', v)} />
+            <RepartoInput label={t('config.reserve')} color="#F59E0B" value={form.reparto_reserva} onChange={v => setF('reparto_reserva', v)} />
           </div>
 
           {totalReparto > 0 && (
@@ -262,7 +273,7 @@ export default function Config() {
               <motion.div animate={{ width: `${parseInt(form.reparto_reserva || '0')}%` }} transition={{ duration: 0.3 }} className="h-full" style={{ background: '#F59E0B' }} />
             </div>
           )}
-          <div className="text-[11px] text-slate-500">Los porcentajes deben sumar exactamente 100%</div>
+          <div className="text-[11px] text-slate-500">{t('config.distributionError')}</div>
         </motion.div>
 
         <AnimatePresence>
@@ -280,280 +291,153 @@ export default function Config() {
           )}
         </AnimatePresence>
 
-        <SaveButton saved={saved} label="Guardar configuración" />
+        <motion.button
+          type="submit"
+          whileTap={{ scale: 0.96 }}
+          className="rounded-xl px-5 py-3 text-sm font-semibold flex items-center gap-2.5 transition-all duration-200"
+          style={{
+            background: saved ? '#10B981' : '#3B82F6',
+            color: '#fff',
+            boxShadow: saved ? '0 4px 16px rgba(16,185,129,0.25)' : '0 4px 16px rgba(59,130,246,0.25)'
+          }}
+        >
+          <AnimatePresence mode="wait">
+            {saved ? (
+              <motion.span key="check" initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.8 }} className="flex items-center gap-2">
+                <Check size={15} /> {t('common.saved')}
+              </motion.span>
+            ) : (
+              <motion.span key="save" initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.8 }} className="flex items-center gap-2">
+                <Save size={15} /> {t('config.saveConfig')}
+              </motion.span>
+            )}
+          </AnimatePresence>
+        </motion.button>
       </form>
 
-      {/* ═══ API CONNECTIONS ═══ */}
-      <form onSubmit={handleSaveApi} className="mt-6">
-        <div className="mb-4">
-          <h2 className="text-lg font-bold text-slate-100 tracking-tight">Conexiones API</h2>
-          <div className="text-sm text-slate-500 mt-1">Conecta Amazon SP-API y Keepa para automatizar datos</div>
-        </div>
-
-        {/* SP-API */}
-        <motion.div
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.15 }}
-          className="bg-slate-900 rounded-2xl p-5 mb-3.5 relative overflow-hidden"
-          style={{ border: '1px solid rgba(59,130,246,0.12)' }}
-        >
-          <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, #F59E0B, #3B82F6)' }} />
-
-          <div className="flex justify-between items-center mb-5">
-            <div className="flex items-center gap-2">
-              <Key size={14} className="text-amber-400" />
-              <div className="text-sm font-semibold text-slate-200">Amazon SP-API</div>
-            </div>
-            <StatusBadge configured={spConfigured} testStatus={spTest.status} />
-          </div>
-
-          <div className="text-[11px] text-slate-500 mb-4 flex items-center gap-1">
-            Requiere cuenta Professional ($39.99/mo).
-            <a
-              href="#"
-              onClick={e => { e.preventDefault() }}
-              className="text-blue-400 hover:text-blue-300 flex items-center gap-0.5"
-            >
-              Seller Central → Apps → Develop Apps
-              <ExternalLink size={10} />
-            </a>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3">
-            <div>
-              <label className={labelCls}>Client ID (LWA)</label>
-              <input
-                className={inputCls}
-                style={inputStyle}
-                value={apiForm.api_sp_client_id}
-                onChange={e => setAF('api_sp_client_id', e.target.value)}
-                placeholder="amzn1.application-oa2-client.xxxxxxxx"
-              />
-            </div>
-            <div>
-              <label className={labelCls}>Client Secret</label>
-              <input
-                className={inputCls}
-                style={inputStyle}
-                type="password"
-                value={apiForm.api_sp_client_secret}
-                onChange={e => setAF('api_sp_client_secret', e.target.value)}
-                placeholder="••••••••••••"
-              />
-            </div>
-            <div>
-              <label className={labelCls}>Refresh Token</label>
-              <input
-                className={inputCls}
-                style={inputStyle}
-                type="password"
-                value={apiForm.api_sp_refresh_token}
-                onChange={e => setAF('api_sp_refresh_token', e.target.value)}
-                placeholder="Atzr|xxxxxxxx"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className={labelCls}>Marketplace</label>
-                <select
-                  className={inputCls}
-                  style={inputStyle}
-                  value={apiForm.api_sp_marketplace_id}
-                  onChange={e => setAF('api_sp_marketplace_id', e.target.value)}
-                >
-                  {MARKETPLACES.map(m => (
-                    <option key={m.id} value={m.id}>{m.label}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className={labelCls}>Región</label>
-                <select
-                  className={inputCls}
-                  style={inputStyle}
-                  value={apiForm.api_sp_region}
-                  onChange={e => setAF('api_sp_region', e.target.value)}
-                >
-                  <option value="na">North America</option>
-                  <option value="eu">Europe</option>
-                  <option value="fe">Far East</option>
-                </select>
-              </div>
-            </div>
-          </div>
-
-          {/* Test button */}
-          <div className="mt-4 flex items-center gap-3">
-            <button
-              type="button"
-              onClick={handleTestSP}
-              disabled={!spConfigured || spTest.status === 'testing'}
-              className="rounded-xl px-4 py-2 text-xs font-semibold flex items-center gap-2 transition-all disabled:opacity-40"
-              style={{ background: 'rgba(59,130,246,0.15)', color: '#93C5FD', border: '1px solid rgba(59,130,246,0.25)' }}
-            >
-              {spTest.status === 'testing' ? <Loader2 size={12} className="animate-spin" /> : <Wifi size={12} />}
-              Probar conexión
-            </button>
-            {spTest.msg && (
-              <span className={`text-xs ${spTest.status === 'ok' ? 'text-emerald-400' : spTest.status === 'fail' ? 'text-red-400' : 'text-slate-400'}`}>
-                {spTest.msg}
-              </span>
-            )}
-          </div>
-        </motion.div>
-
-        {/* KEEPA */}
-        <motion.div
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
-          className="bg-slate-900 rounded-2xl p-5 mb-3.5 relative overflow-hidden"
-          style={{ border: '1px solid rgba(59,130,246,0.12)' }}
-        >
-          <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, #10B981, #3B82F6)' }} />
-
-          <div className="flex justify-between items-center mb-5">
-            <div className="flex items-center gap-2">
-              <Key size={14} className="text-emerald-400" />
-              <div className="text-sm font-semibold text-slate-200">Keepa API</div>
-            </div>
-            <StatusBadge configured={keepaConfigured} testStatus={keepaTest.status} />
-          </div>
-
-          <div className="text-[11px] text-slate-500 mb-4 flex items-center gap-1">
-            ~$20/mo. Historial precios + BSR.
-            <a
-              href="#"
-              onClick={e => { e.preventDefault() }}
-              className="text-blue-400 hover:text-blue-300 flex items-center gap-0.5"
-            >
-              keepa.com → API Access
-              <ExternalLink size={10} />
-            </a>
-          </div>
-
-          <div>
-            <label className={labelCls}>API Key</label>
-            <input
-              className={inputCls}
-              style={inputStyle}
-              type="password"
-              value={apiForm.api_keepa_key}
-              onChange={e => setAF('api_keepa_key', e.target.value)}
-              placeholder="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-            />
-          </div>
-
-          {/* Test button */}
-          <div className="mt-4 flex items-center gap-3">
-            <button
-              type="button"
-              onClick={handleTestKeepa}
-              disabled={!keepaConfigured || keepaTest.status === 'testing'}
-              className="rounded-xl px-4 py-2 text-xs font-semibold flex items-center gap-2 transition-all disabled:opacity-40"
-              style={{ background: 'rgba(16,185,129,0.15)', color: '#6EE7B7', border: '1px solid rgba(16,185,129,0.25)' }}
-            >
-              {keepaTest.status === 'testing' ? <Loader2 size={12} className="animate-spin" /> : <Wifi size={12} />}
-              Probar conexión
-            </button>
-            {keepaTest.msg && (
-              <span className={`text-xs ${keepaTest.status === 'ok' ? 'text-emerald-400' : keepaTest.status === 'fail' ? 'text-red-400' : 'text-slate-400'}`}>
-                {keepaTest.msg}
-              </span>
-            )}
-            {keepaTest.tokens !== undefined && (
-              <span className="text-xs text-slate-500 font-mono">
-                {keepaTest.tokens} tokens
-              </span>
-            )}
-          </div>
-        </motion.div>
-
-        <SaveButton saved={apiSaved} label="Guardar API keys" />
-      </form>
-
-      {/* Cost summary */}
+      {/* License */}
       <motion.div
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.25 }}
-        className="mt-3.5 rounded-2xl p-4"
-        style={{ background: 'rgba(59,130,246,0.06)', border: '1px solid rgba(59,130,246,0.15)' }}
+        transition={{ delay: 0.15 }}
+        className="bg-slate-900 rounded-2xl p-5 mt-3.5 relative overflow-hidden"
+        style={{ border: '1px solid rgba(59,130,246,0.12)' }}
       >
-        <div className="text-xs text-slate-500">
-          <span className="font-semibold text-slate-400">Costo mensual APIs:</span>{' '}
-          Amazon Pro $39.99 + Keepa ~$20 = <span className="font-mono text-blue-400">~$60/mo</span>
-          {' '}· SP-API gratis con cuenta Pro
+        <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, #8B5CF6, #3B82F6)' }} />
+        <div className="flex items-center gap-2 mb-4">
+          <Key size={14} className="text-violet-400" />
+          <div className="text-sm font-semibold text-slate-200">{t('config.license.title')}</div>
         </div>
+
+        <div className="mb-4">
+          {licenseMode?.mode === 'active' ? (
+            <div className="flex items-center gap-2.5 rounded-xl px-4 py-3" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.20)' }}>
+              <ShieldCheck size={15} className="text-emerald-400 flex-shrink-0" />
+              <div>
+                <div className="text-sm font-semibold text-emerald-300">{t('config.license.active')}</div>
+                <div className="text-[11px] text-slate-500 font-mono mt-0.5">{licenseMode.key}</div>
+              </div>
+            </div>
+          ) : licenseMode?.mode === 'trial' ? (
+            <div className="flex items-center gap-2.5 rounded-xl px-4 py-3" style={{ background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.20)' }}>
+              <Clock size={15} className="text-amber-400 flex-shrink-0" />
+              <div>
+                <div className="text-sm font-semibold text-amber-300">{t('config.license.trial')}</div>
+                <div className="text-[11px] text-slate-500 mt-0.5">{t('config.license.trialDays', { days: licenseMode.daysLeft })}</div>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2.5 rounded-xl px-4 py-3" style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.20)' }}>
+              <AlertCircle size={15} className="text-red-400 flex-shrink-0" />
+              <div className="text-sm font-semibold text-red-300">{t('config.license.noLicense')}</div>
+            </div>
+          )}
+        </div>
+
+        {licenseMode?.mode !== 'active' && (
+          <div>
+            <label className={labelCls}>{t('config.license.activate')}</label>
+            <div className="flex gap-2">
+              <input
+                className={inputCls}
+                style={inputStyle}
+                value={licenseKey}
+                onChange={e => setLicenseKey(formatKey(e.target.value))}
+                placeholder={t('config.license.keyPlaceholder')}
+                maxLength={19}
+                spellCheck={false}
+              />
+              <button
+                onClick={handleActivate}
+                disabled={licenseActivating || licenseKey.replace(/-/g, '').length !== 16}
+                className="rounded-xl px-4 py-2.5 text-sm font-semibold flex items-center gap-2 transition-all duration-150 flex-shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
+                style={{ background: '#3B82F6', color: '#fff' }}
+              >
+                {licenseActivating ? (
+                  <span className="animate-pulse">{t('config.license.activating')}</span>
+                ) : (
+                  <><Key size={13} /> {t('config.license.activateBtn')}</>
+                )}
+              </button>
+            </div>
+            <AnimatePresence>
+              {licenseMsg && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  className="mt-2 rounded-xl px-3 py-2.5 text-xs flex items-center gap-2 overflow-hidden"
+                  style={{
+                    background: licenseMsg.ok ? 'rgba(16,185,129,0.10)' : 'rgba(239,68,68,0.10)',
+                    border: licenseMsg.ok ? '1px solid rgba(16,185,129,0.25)' : '1px solid rgba(239,68,68,0.25)',
+                    color: licenseMsg.ok ? '#10B981' : '#EF4444'
+                  }}
+                >
+                  {licenseMsg.ok ? <Check size={12} /> : <AlertCircle size={12} />}
+                  {licenseMsg.text}
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {licenseMode?.mode !== 'trial' && (
+              <div className="mt-4">
+                <div className="flex items-center gap-3 mb-3">
+                  <div className="flex-1 h-px" style={{ background: 'rgba(59,130,246,0.12)' }} />
+                  <span className="text-[11px] text-slate-600">{t('config.license.or')}</span>
+                  <div className="flex-1 h-px" style={{ background: 'rgba(59,130,246,0.12)' }} />
+                </div>
+                <button
+                  onClick={async () => {
+                    const mode = await window.api.license.check() as LicenseMode
+                    setLicenseMode(mode)
+                    if (mode?.mode === 'trial') {
+                      setLicenseMsg({ ok: true, text: t('config.license.continueTrial') })
+                    }
+                  }}
+                  className="w-full rounded-xl px-4 py-2.5 text-sm font-medium flex items-center justify-center gap-2 transition-all duration-150"
+                  style={{ background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.20)', color: '#FBBF24' }}
+                >
+                  <Clock size={13} />
+                  {licenseMode?.mode === 'trial' ? t('config.license.continueTrial') : t('config.license.startTrial')}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {machineId && (
+          <div className="mt-4 pt-3" style={{ borderTop: '1px solid rgba(59,130,246,0.10)' }}>
+            <div className="text-[11px] text-slate-600 mb-1">{t('config.license.machineId')}</div>
+            <div className="font-mono text-[10px] text-slate-500 break-all">{machineId}</div>
+          </div>
+        )}
       </motion.div>
     </motion.div>
   )
 }
 
-function SaveButton({ saved, label }: { saved: boolean; label: string }) {
-  return (
-    <motion.button
-      type="submit"
-      whileTap={{ scale: 0.96 }}
-      className="rounded-xl px-5 py-3 text-sm font-semibold flex items-center gap-2.5 transition-all duration-200"
-      style={{
-        background: saved ? '#10B981' : '#3B82F6',
-        color: '#fff',
-        boxShadow: saved ? '0 4px 16px rgba(16,185,129,0.25)' : '0 4px 16px rgba(59,130,246,0.25)'
-      }}
-    >
-      <AnimatePresence mode="wait">
-        {saved ? (
-          <motion.span key="check" initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.8 }} className="flex items-center gap-2">
-            <Check size={15} />
-            Guardado
-          </motion.span>
-        ) : (
-          <motion.span key="save" initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.8 }} className="flex items-center gap-2">
-            <Save size={15} />
-            {label}
-          </motion.span>
-        )}
-      </AnimatePresence>
-    </motion.button>
-  )
-}
-
-function StatusBadge({ configured, testStatus }: { configured: boolean; testStatus: string }) {
-  if (testStatus === 'ok') {
-    return (
-      <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-semibold" style={{ background: 'rgba(16,185,129,0.12)', color: '#10B981', border: '1px solid rgba(16,185,129,0.25)' }}>
-        <Wifi size={10} /> Conectado
-      </div>
-    )
-  }
-  if (testStatus === 'fail') {
-    return (
-      <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-semibold" style={{ background: 'rgba(239,68,68,0.12)', color: '#EF4444', border: '1px solid rgba(239,68,68,0.25)' }}>
-        <WifiOff size={10} /> Error
-      </div>
-    )
-  }
-  if (!configured) {
-    return (
-      <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-semibold" style={{ background: 'rgba(100,116,139,0.12)', color: '#64748B', border: '1px solid rgba(100,116,139,0.20)' }}>
-        Sin configurar
-      </div>
-    )
-  }
-  return (
-    <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-semibold" style={{ background: 'rgba(251,191,36,0.12)', color: '#FBBF24', border: '1px solid rgba(251,191,36,0.25)' }}>
-      Pendiente test
-    </div>
-  )
-}
-
 function RepartoInput({ label, color, value, onChange }: {
-  label: string
-  color: string
-  value: string
-  onChange: (v: string) => void
+  label: string; color: string; value: string; onChange: (v: string) => void
 }) {
   return (
     <div>
@@ -564,9 +448,7 @@ function RepartoInput({ label, color, value, onChange }: {
         <input
           className="flex-1 rounded-xl px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500/40 transition-all duration-150 bg-slate-800/60"
           style={{ border: `1px solid rgba(59,130,246,0.15)`, borderLeft: `3px solid ${color}` }}
-          type="number"
-          min="0"
-          max="100"
+          type="number" min="0" max="100"
           value={value}
           onChange={e => onChange(e.target.value)}
         />

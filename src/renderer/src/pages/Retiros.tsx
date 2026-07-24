@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import { Plus, Trash2, DollarSign, X } from 'lucide-react'
-import { nUSD, hoy } from '../lib/formatters'
+import { useTranslation } from 'react-i18next'
+import { motion } from 'framer-motion'
+import { Trash2, DollarSign } from 'lucide-react'
+import { nUSD } from '../lib/formatters'
 import { useMotionValue, useTransform, animate as fmAnimate } from 'framer-motion'
 
 interface Retiro {
@@ -51,21 +52,11 @@ function AnimatedNumber({ value, prefix = 'US$', className = '' }: { value: numb
   return <motion.span className={className}>{display}</motion.span>
 }
 
-const inputCls = "w-full rounded-xl px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:ring-1 focus:ring-blue-500/40 transition-all duration-150 bg-slate-800/60"
-const inputStyle = { border: '1px solid rgba(59,130,246,0.15)' }
-const labelCls = "text-xs text-slate-400 font-medium mb-1 block"
-
 export default function Retiros() {
+  const { t } = useTranslation()
   const [retiros, setRetiros] = useState<Retiro[]>([])
   const [tasa, setTasa] = useState(60)
   const [loading, setLoading] = useState(true)
-  const [showForm, setShowForm] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [form, setForm] = useState({
-    monto_usd: '',
-    fecha: hoy(),
-    nota: ''
-  })
 
   const load = () => {
     Promise.all([window.api.retiros.list(), window.api.config.get()]).then(([r, cfg]) => {
@@ -77,24 +68,8 @@ export default function Retiros() {
 
   useEffect(() => { load() }, [])
 
-  const setF = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }))
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setSaving(true)
-    await window.api.retiros.create({
-      monto_usd: parseFloat(form.monto_usd || '0'),
-      fecha: form.fecha,
-      nota: form.nota
-    })
-    setSaving(false)
-    setShowForm(false)
-    setForm({ monto_usd: '', fecha: hoy(), nota: '' })
-    load()
-  }
-
   const handleDelete = async (id: string) => {
-    if (!confirm('¿Eliminar este retiro?')) return
+    if (!confirm(t('retiros.deleteConfirm'))) return
     await window.api.retiros.delete(id)
     load()
   }
@@ -104,12 +79,9 @@ export default function Retiros() {
   if (loading) {
     return (
       <motion.div {...page} className="p-6 max-w-4xl mx-auto">
-        <div className="flex justify-between items-start mb-6">
-          <div>
-            <Skeleton className="h-7 w-28 mb-2" />
-            <Skeleton className="h-4 w-56" />
-          </div>
-          <Skeleton className="h-10 w-40 rounded-xl" />
+        <div className="mb-6">
+          <Skeleton className="h-7 w-28 mb-2" />
+          <Skeleton className="h-4 w-56" />
         </div>
         <div className="grid grid-cols-3 gap-3 mb-3.5">
           {[...Array(3)].map((_, i) => <Skeleton key={i} className="h-24 rounded-2xl" />)}
@@ -122,26 +94,19 @@ export default function Retiros() {
   return (
     <motion.div {...page} className="p-6 max-w-4xl mx-auto">
       {/* Header */}
-      <div className="flex justify-between items-start mb-6">
-        <div>
-          <h1 className="text-xl font-bold text-slate-100 tracking-tight">Retiros</h1>
-          <div className="text-sm text-slate-500 mt-1">
-            {retiros.length} retiros · Total:{' '}
-            <span className="font-mono text-emerald-400">{nUSD(total)}</span>
-            {' '}≈ RD${(total * tasa).toLocaleString('en-US', { maximumFractionDigits: 0 })}
-          </div>
+      <div className="mb-6">
+        <h1 className="text-xl font-bold text-slate-100 tracking-tight">{t('retiros.title')}</h1>
+        <div className="text-sm text-slate-500 mt-1">
+          {t('retiros.count', {
+            count: retiros.length,
+            usd: <span key="usd" className="font-mono text-emerald-400">{nUSD(total)}</span>,
+            dop: <span key="dop">RD${(total * tasa).toLocaleString('en-US', { maximumFractionDigits: 0 })}</span>
+          })}
         </div>
-        <motion.button
-          whileTap={{ scale: 0.96 }}
-          onClick={() => setShowForm(!showForm)}
-          className={showForm
-            ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-slate-100 rounded-xl px-4 py-2.5 text-sm font-medium flex items-center gap-2 transition-colors duration-150'
-            : 'bg-blue-600 hover:bg-blue-500 text-white rounded-xl px-4 py-2.5 text-sm font-semibold flex items-center gap-2 transition-colors duration-150'}
-          style={showForm ? { border: '1px solid rgba(59,130,246,0.12)' } : { boxShadow: '0 4px 16px rgba(59,130,246,0.25)' }}
-        >
-          {showForm ? <X size={14} /> : <Plus size={14} />}
-          {showForm ? 'Cancelar' : 'Registrar retiro'}
-        </motion.button>
+        <div className="mt-2 text-[11px] text-slate-600 flex items-center gap-1.5">
+          <DollarSign size={11} />
+          {t('retiros.note')}
+        </div>
       </div>
 
       {/* Summary KPIs */}
@@ -156,7 +121,7 @@ export default function Retiros() {
             style={{ border: '1px solid rgba(59,130,246,0.12)' }}
           >
             <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, #10B981, #3B82F6)' }} />
-            <div className="text-[11px] text-slate-500 mb-2">Total retirado (USD)</div>
+            <div className="text-[11px] text-slate-500 mb-2">{t('retiros.totalUSD')}</div>
             <div className="font-mono text-xl font-semibold text-emerald-400">
               <AnimatedNumber value={total} />
             </div>
@@ -170,7 +135,7 @@ export default function Retiros() {
             style={{ border: '1px solid rgba(59,130,246,0.12)' }}
           >
             <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, #F59E0B, #EF4444)' }} />
-            <div className="text-[11px] text-slate-500 mb-2">Total retirado (DOP)</div>
+            <div className="text-[11px] text-slate-500 mb-2">{t('retiros.totalDOP')}</div>
             <div className="font-mono text-xl font-semibold text-amber-400">
               <AnimatedNumber value={total * tasa} prefix="RD$" />
             </div>
@@ -184,72 +149,11 @@ export default function Retiros() {
             style={{ border: '1px solid rgba(59,130,246,0.12)' }}
           >
             <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, #3B82F6, #8B5CF6)' }} />
-            <div className="text-[11px] text-slate-500 mb-2">Número de retiros</div>
+            <div className="text-[11px] text-slate-500 mb-2">{t('retiros.count2')}</div>
             <div className="font-mono text-xl font-semibold text-blue-400">{retiros.length}</div>
           </motion.div>
         </div>
       )}
-
-      {/* Form */}
-      <AnimatePresence>
-        {showForm && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="overflow-hidden mb-3.5"
-          >
-            <div
-              className="bg-slate-900 rounded-2xl p-5 relative overflow-hidden"
-              style={{ border: '1px solid rgba(16,185,129,0.30)' }}
-            >
-              <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, #10B981, #3B82F6)' }} />
-              <div className="text-sm font-semibold text-emerald-400 mb-5">Registrar retiro</div>
-              <form onSubmit={handleSubmit}>
-                <div className="grid grid-cols-2 gap-3 mb-3">
-                  <div>
-                    <label className={labelCls}>Monto (US$)</label>
-                    <input
-                      className={inputCls}
-                      style={inputStyle}
-                      type="number"
-                      step="0.01"
-                      min="0.01"
-                      required
-                      value={form.monto_usd}
-                      onChange={e => setF('monto_usd', e.target.value)}
-                      placeholder="0.00"
-                    />
-                    {form.monto_usd && tasa > 0 && (
-                      <div className="text-[11px] text-slate-500 mt-1">
-                        ≈ RD${(parseFloat(form.monto_usd) * tasa).toLocaleString('en-US', { maximumFractionDigits: 0 })}
-                      </div>
-                    )}
-                  </div>
-                  <div>
-                    <label className={labelCls}>Fecha</label>
-                    <input className={inputCls} style={inputStyle} type="date" required value={form.fecha} onChange={e => setF('fecha', e.target.value)} />
-                  </div>
-                  <div className="col-span-2">
-                    <label className={labelCls}>Nota</label>
-                    <input className={inputCls} style={inputStyle} value={form.nota} onChange={e => setF('nota', e.target.value)} placeholder="Descripción del retiro..." />
-                  </div>
-                </div>
-                <motion.button
-                  type="submit"
-                  whileTap={{ scale: 0.96 }}
-                  disabled={saving}
-                  className="bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl px-4 py-2.5 text-sm font-semibold flex items-center gap-2 transition-colors duration-150 disabled:opacity-50"
-                  style={{ boxShadow: '0 4px 16px rgba(16,185,129,0.20)' }}
-                >
-                  {saving ? 'Guardando...' : 'Registrar retiro'}
-                </motion.button>
-              </form>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* Table */}
       {retiros.length === 0 ? (
@@ -260,7 +164,8 @@ export default function Retiros() {
           style={{ background: '#0D1525', border: '1px solid rgba(59,130,246,0.12)' }}
         >
           <DollarSign size={32} className="text-slate-500 mx-auto mb-3" />
-          <div className="text-sm text-slate-500">No hay retiros registrados.</div>
+          <div className="text-sm text-slate-500">{t('retiros.empty')}</div>
+          <div className="text-xs text-slate-600 mt-1">{t('retiros.emptySub')}</div>
         </motion.div>
       ) : (
         <div
@@ -272,10 +177,10 @@ export default function Retiros() {
             <table className="w-full" style={{ borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ background: 'rgba(15,23,42,0.6)' }}>
-                  <Th>Fecha</Th>
-                  <Th align="right">Monto USD</Th>
-                  <Th align="right">Monto DOP</Th>
-                  <Th>Nota</Th>
+                  <Th>{t('retiros.table.date')}</Th>
+                  <Th align="right">{t('retiros.table.amountUSD')}</Th>
+                  <Th align="right">{t('retiros.table.amountDOP')}</Th>
+                  <Th>{t('retiros.table.note')}</Th>
                   <Th></Th>
                 </tr>
               </thead>

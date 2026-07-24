@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Plus, Trash2, Wallet, X, Edit3, Check } from 'lucide-react'
 import { nUSD, hoy } from '../lib/formatters'
@@ -14,14 +15,14 @@ interface Gasto {
   fecha: string
 }
 
-const CATEGORIAS = [
-  { value: 'envio-fba', label: 'Envío FBA (INPOSDOM/courier)' },
-  { value: 'etiquetas', label: 'Etiquetas Amazon' },
-  { value: 'publicidad', label: 'Publicidad Amazon' },
-  { value: 'herramientas', label: 'Herramientas / Software' },
-  { value: 'empaque', label: 'Empaque y materiales' },
-  { value: 'legal', label: 'Legal / Contable' },
-  { value: 'otro', label: 'Otro' }
+const CATEGORIA_KEYS = [
+  'envio-fba',
+  'etiquetas',
+  'publicidad',
+  'herramientas',
+  'empaque',
+  'legal',
+  'otro'
 ]
 
 const page = {
@@ -67,6 +68,7 @@ const emptyForm = () => ({
 })
 
 export default function Gastos() {
+  const { t } = useTranslation()
   const [gastos, setGastos] = useState<Gasto[]>([])
   const [tasa, setTasa] = useState(60)
   const [loading, setLoading] = useState(true)
@@ -112,7 +114,7 @@ export default function Gastos() {
   }
 
   const handleDelete = async (id: string) => {
-    if (!confirm('¿Eliminar este gasto?')) return
+    if (!confirm(t('gastos.deleteConfirm'))) return
     await window.api.gastos.delete(id)
     load()
   }
@@ -139,7 +141,7 @@ export default function Gastos() {
   }
 
   const totalUSD = gastos.reduce((a, g) => a + toUSD(g), 0)
-  const catLabel = (val: string) => CATEGORIAS.find(c => c.value === val)?.label || val
+  const catLabel = (val: string) => t(`gastos.categories.${val}`, { defaultValue: val })
 
   if (loading) {
     return (
@@ -161,10 +163,9 @@ export default function Gastos() {
       {/* Header */}
       <div className="flex justify-between items-start mb-6">
         <div>
-          <h1 className="text-xl font-bold text-slate-100 tracking-tight">Gastos operativos</h1>
+          <h1 className="text-xl font-bold text-slate-100 tracking-tight">{t('gastos.title')}</h1>
           <div className="text-sm text-slate-500 mt-1">
-            {gastos.length} gastos · Total:{' '}
-            <span className="font-mono text-red-400">{nUSD(totalUSD)}</span>
+            {t('gastos.count', { count: gastos.length, amount: <span key="amt" className="font-mono text-red-400">{nUSD(totalUSD)}</span> })}
           </div>
         </div>
         <motion.button
@@ -176,7 +177,7 @@ export default function Gastos() {
           style={showForm ? { border: '1px solid rgba(59,130,246,0.12)' } : { boxShadow: '0 4px 16px rgba(59,130,246,0.25)' }}
         >
           {showForm ? <X size={14} /> : <Plus size={14} />}
-          {showForm ? 'Cancelar' : 'Agregar gasto'}
+          {showForm ? t('common.cancel') : t('gastos.addExpense')}
         </motion.button>
       </div>
 
@@ -196,22 +197,24 @@ export default function Gastos() {
             >
               <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, #F59E0B, #EF4444)' }} />
               <div className="text-sm font-semibold text-amber-400 mb-5">
-                {editId ? 'Editar gasto' : 'Nuevo gasto'}
+                {editId ? t('gastos.editExpense') : t('gastos.newExpense')}
               </div>
               <form onSubmit={handleSubmit}>
                 <div className="grid grid-cols-3 gap-3 mb-3">
                   <div className="col-span-1">
-                    <label className={labelCls}>Categoría</label>
+                    <label className={labelCls}>{t('gastos.category')}</label>
                     <select className={inputCls} style={inputStyle} value={form.categoria} onChange={e => setF('categoria', e.target.value)}>
-                      {CATEGORIAS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+                      {CATEGORIA_KEYS.map(key => (
+                        <option key={key} value={key}>{t(`gastos.categories.${key}`)}</option>
+                      ))}
                     </select>
                   </div>
                   <div>
-                    <label className={labelCls}>Fecha</label>
+                    <label className={labelCls}>{t('gastos.date')}</label>
                     <input className={inputCls} style={inputStyle} type="date" required value={form.fecha} onChange={e => setF('fecha', e.target.value)} />
                   </div>
                   <div>
-                    <label className={labelCls}>Moneda</label>
+                    <label className={labelCls}>{t('gastos.currency')}</label>
                     <select
                       className={inputCls}
                       style={inputStyle}
@@ -228,24 +231,24 @@ export default function Gastos() {
                 {form.categoria === 'envio-fba' ? (
                   <div className="grid grid-cols-2 gap-3 mb-3">
                     <div>
-                      <label className={labelCls}>Costo envío (RD$)</label>
+                      <label className={labelCls}>{t('gastos.shippingCost')}</label>
                       <input className={inputCls} style={inputStyle} type="number" step="0.01" value={form.envio_dop} onChange={e => setF('envio_dop', e.target.value)} placeholder="0.00" />
                     </div>
                     <div>
-                      <label className={labelCls}>Etiquetas Amazon (US$)</label>
+                      <label className={labelCls}>{t('gastos.labelsCost')}</label>
                       <input className={inputCls} style={inputStyle} type="number" step="0.01" value={form.etiqueta_usd} onChange={e => setF('etiqueta_usd', e.target.value)} placeholder="0.00" />
                     </div>
                   </div>
                 ) : (
                   <div className="mb-3">
-                    <label className={labelCls}>Monto ({form.moneda})</label>
+                    <label className={labelCls}>{t('gastos.amount')} ({form.moneda})</label>
                     <input className={inputCls} style={inputStyle} type="number" step="0.01" required value={form.monto} onChange={e => setF('monto', e.target.value)} placeholder="0.00" />
                   </div>
                 )}
 
                 <div className="mb-4">
-                  <label className={labelCls}>Descripción</label>
-                  <input className={inputCls} style={inputStyle} value={form.descripcion} onChange={e => setF('descripcion', e.target.value)} placeholder="Descripción opcional..." />
+                  <label className={labelCls}>{t('gastos.description')}</label>
+                  <input className={inputCls} style={inputStyle} value={form.descripcion} onChange={e => setF('descripcion', e.target.value)} placeholder={t('gastos.descriptionPlaceholder')} />
                 </div>
 
                 <div className="flex gap-3">
@@ -257,7 +260,7 @@ export default function Gastos() {
                     style={{ boxShadow: '0 4px 16px rgba(245,158,11,0.20)' }}
                   >
                     <Check size={14} />
-                    {saving ? 'Guardando...' : (editId ? 'Actualizar' : 'Guardar gasto')}
+                    {saving ? t('common.saving') : (editId ? t('common.update') : t('gastos.saveExpense'))}
                   </motion.button>
                 </div>
               </form>
@@ -275,7 +278,7 @@ export default function Gastos() {
           style={{ background: '#0D1525', border: '1px solid rgba(59,130,246,0.12)' }}
         >
           <Wallet size={32} className="text-slate-500 mx-auto mb-3" />
-          <div className="text-sm text-slate-500">No hay gastos registrados.</div>
+          <div className="text-sm text-slate-500">{t('gastos.empty')}</div>
         </motion.div>
       ) : (
         <div
@@ -287,11 +290,11 @@ export default function Gastos() {
             <table className="w-full" style={{ borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ background: 'rgba(15,23,42,0.6)' }}>
-                  <Th>Fecha</Th>
-                  <Th>Categoría</Th>
-                  <Th>Descripción</Th>
-                  <Th align="right">Monto original</Th>
-                  <Th align="right">En USD</Th>
+                  <Th>{t('gastos.table.date')}</Th>
+                  <Th>{t('gastos.table.category')}</Th>
+                  <Th>{t('gastos.table.description')}</Th>
+                  <Th align="right">{t('gastos.table.originalAmount')}</Th>
+                  <Th align="right">{t('gastos.table.inUSD')}</Th>
                   <Th></Th>
                 </tr>
               </thead>

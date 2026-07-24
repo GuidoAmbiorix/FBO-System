@@ -47,25 +47,32 @@ export interface ParsedRow {
 }
 
 export function parseAmazonCSV(csvContent: string): ParsedRow[] {
-  const lines = csvContent.split('\n').filter(l => l.trim())
+  // Strip BOM and normalize line endings
+  const clean = csvContent.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+  const lines = clean.split('\n').filter(l => l.trim())
   if (lines.length < 2) return []
 
-  // Skip header
+  // Auto-detect delimiter from header line
+  const header = lines[0]
+  const delimiter = header.includes(';') ? ';' : ','
+
   const rows: ParsedRow[] = []
   for (let i = 1; i < lines.length; i++) {
     const line = lines[i].trim()
     if (!line) continue
 
-    // Parse CSV with quotes
-    const cols = parseCsvLine(line)
+    const cols = parseCsvLine(line, delimiter)
     if (cols.length < 9) continue
+
+    // Skip empty rows (all cols empty or '---')
+    if (!cols[0] || cols[0] === '---') continue
 
     const tipoRaw = cols[1] || ''
     const tipo = tipoRaw.includes('Pago del pedido') ? 'pedido' : 'tarifa_servicio'
     const productoTexto = cols[3] || ''
 
     rows.push({
-      fecha: parseDate(cols[0] || ''),
+      fecha: parseDate(cols[0]),
       tipo,
       order_id: cols[2] || '',
       producto_texto: productoTexto,
@@ -80,7 +87,7 @@ export function parseAmazonCSV(csvContent: string): ParsedRow[] {
   return rows
 }
 
-function parseCsvLine(line: string): string[] {
+function parseCsvLine(line: string, delimiter: string): string[] {
   const result: string[] = []
   let current = ''
   let inQuotes = false
@@ -88,7 +95,7 @@ function parseCsvLine(line: string): string[] {
     const ch = line[i]
     if (ch === '"') {
       inQuotes = !inQuotes
-    } else if (ch === ',' && !inQuotes) {
+    } else if (ch === delimiter && !inQuotes) {
       result.push(current.trim())
       current = ''
     } else {

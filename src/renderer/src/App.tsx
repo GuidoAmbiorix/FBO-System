@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 import { Routes, Route, NavLink } from 'react-router-dom'
-import { LayoutDashboard, Package, FileText, ShoppingCart, TrendingDown, Wallet, DollarSign, Settings } from 'lucide-react'
+import { LayoutDashboard, Package, FileText, ShoppingCart, TrendingDown, Wallet, DollarSign, Settings, RotateCcw, History } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import i18n from './i18n'
 import Dashboard from './pages/Dashboard'
 import Productos from './pages/Productos'
 import Liquidaciones from './pages/Liquidaciones'
@@ -9,24 +11,71 @@ import Devoluciones from './pages/Devoluciones'
 import Gastos from './pages/Gastos'
 import Retiros from './pages/Retiros'
 import Config from './pages/Config'
+import Activation from './pages/Activation'
+import Reembolsos from './pages/Reembolsos'
+import Lotes from './pages/Lotes'
 
-const NAV = [
-  { to: '/', icon: LayoutDashboard, label: 'Resumen' },
-  { to: '/productos', icon: Package, label: 'Productos' },
-  { to: '/liquidaciones', icon: FileText, label: 'Liquidaciones' },
-  { to: '/ventas', icon: ShoppingCart, label: 'Ventas' },
-  { to: '/devoluciones', icon: TrendingDown, label: 'Devoluciones' },
-  { to: '/gastos', icon: Wallet, label: 'Gastos' },
-  { to: '/retiros', icon: DollarSign, label: 'Retiros' },
-  { to: '/config', icon: Settings, label: 'Ajustes' },
+const NAV_ITEMS = [
+  { to: '/', icon: LayoutDashboard, key: 'dashboard' },
+  { to: '/productos', icon: Package, key: 'productos' },
+  { to: '/liquidaciones', icon: FileText, key: 'liquidaciones' },
+  { to: '/ventas', icon: ShoppingCart, key: 'ventas' },
+  { to: '/devoluciones', icon: TrendingDown, key: 'devoluciones' },
+  { to: '/gastos', icon: Wallet, key: 'gastos' },
+  { to: '/retiros', icon: DollarSign, key: 'retiros' },
+  { to: '/reembolsos', icon: RotateCcw, key: 'reembolsos' },
+  { to: '/lotes', icon: History, key: 'lotes' },
+  { to: '/config', icon: Settings, key: 'config' },
 ]
 
+type LicenseMode =
+  | { mode: 'active'; key: string; expiresAt: string | null }
+  | { mode: 'trial'; daysLeft: number }
+  | { mode: 'expired' }
+  | { mode: 'invalid'; message: string }
+  | null
+
 export default function App() {
+  const { t } = useTranslation()
   const [tasa, setTasa] = useState('60.00')
+  const [licenseMode, setLicenseMode] = useState<LicenseMode>(null)
+  const [licenseChecked, setLicenseChecked] = useState(false)
 
   useEffect(() => {
-    window.api.config.get().then((cfg: Record<string, string>) => setTasa(cfg.tasa_usd_dop || '60.00'))
+    window.api.config.get().then((cfg: Record<string, string>) => {
+      setTasa(cfg.tasa_usd_dop || '60.00')
+      const lang = cfg.idioma || 'en'
+      if (lang !== i18n.language) i18n.changeLanguage(lang)
+    })
   }, [])
+
+  useEffect(() => {
+    window.api.license.check().then((mode: LicenseMode) => {
+      setLicenseMode(mode)
+      setLicenseChecked(true)
+    })
+  }, [])
+
+  // Show nothing while checking license (avoids flash)
+  if (!licenseChecked) {
+    return (
+      <div
+        className="flex h-screen items-center justify-center"
+        style={{ background: '#070C18' }}
+      >
+        <div className="text-slate-500 text-sm animate-pulse">Verificando licencia…</div>
+      </div>
+    )
+  }
+
+  // Show activation screen when not licensed
+  if (licenseMode?.mode === 'expired' || licenseMode?.mode === 'invalid') {
+    return (
+      <Routes>
+        <Route path="*" element={<Activation initialMode={licenseMode} onActivated={(mode) => setLicenseMode(mode)} />} />
+      </Routes>
+    )
+  }
 
   return (
     <div className="flex h-screen overflow-hidden" style={{ background: '#070C18' }}>
@@ -44,16 +93,26 @@ export default function App() {
             <span style={{ fontSize: 20, filter: 'drop-shadow(0 0 8px #3B82F6)', color: '#60A5FA' }}>◈</span>
             <div>
               <div className="font-bold text-sm text-slate-100 tracking-wide">
-                Queren <span className="text-blue-400">FBA</span>
+                FBA<span className="text-blue-400">track</span>
               </div>
-              <div className="text-[10px] text-slate-500 mt-0.5">Control total</div>
+              <div className="text-[10px] text-slate-500 mt-0.5">Amazon FBA Manager</div>
             </div>
           </div>
         </div>
 
+        {/* Trial badge */}
+        {licenseMode?.mode === 'trial' && (
+          <div
+            className="mx-3 mt-2 mb-1 px-3 py-1.5 rounded-lg text-[10px] font-semibold text-center"
+            style={{ background: 'rgba(251,191,36,0.1)', color: '#FBBF24', border: '1px solid rgba(251,191,36,0.2)' }}
+          >
+            {t('activation.trial')} — {licenseMode.daysLeft} {t('config.license.trialDays', { days: licenseMode.daysLeft }).split(' ').slice(1).join(' ')}
+          </div>
+        )}
+
         {/* Nav items */}
         <div className="flex-1 py-3 overflow-y-auto" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {NAV.map(({ to, icon: Icon, label }) => (
+          {NAV_ITEMS.map(({ to, icon: Icon, key }) => (
             <NavLink
               key={to}
               to={to}
@@ -67,12 +126,12 @@ export default function App() {
               style={{ paddingLeft: 10 }}
             >
               <Icon size={15} />
-              {label}
+              {t(`nav.${key}`)}
             </NavLink>
           ))}
         </div>
 
-        {/* Footer tasa */}
+        {/* Footer */}
         <div className="px-4 py-3" style={{ borderTop: '1px solid rgba(59,130,246,0.08)' }}>
           <div className="text-[10px] text-slate-500 mb-1">Tasa del dólar</div>
           <div className="font-mono text-xs text-blue-400 font-semibold">
@@ -91,7 +150,10 @@ export default function App() {
           <Route path="/devoluciones" element={<Devoluciones />} />
           <Route path="/gastos" element={<Gastos />} />
           <Route path="/retiros" element={<Retiros />} />
+          <Route path="/reembolsos" element={<Reembolsos />} />
+          <Route path="/lotes" element={<Lotes />} />
           <Route path="/config" element={<Config />} />
+          <Route path="/activation" element={<Activation initialMode={licenseMode} onActivated={(mode) => setLicenseMode(mode)} />} />
         </Routes>
       </main>
     </div>

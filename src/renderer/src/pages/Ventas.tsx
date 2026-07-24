@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Plus, Trash2, ShoppingCart, X } from 'lucide-react'
 import { hoy } from '../lib/formatters'
+import { useTranslation } from 'react-i18next'
 
 interface Venta {
   id: string
@@ -53,6 +54,7 @@ const inputStyle = { border: '1px solid rgba(59,130,246,0.15)' }
 const labelCls = "text-xs text-slate-400 font-medium mb-1 block"
 
 export default function Ventas() {
+  const { t } = useTranslation()
   const [ventas, setVentas] = useState<Venta[]>([])
   const [productos, setProductos] = useState<Producto[]>([])
   const [loading, setLoading] = useState(true)
@@ -101,7 +103,7 @@ export default function Ventas() {
   }
 
   const handleDelete = async (id: string) => {
-    if (!confirm('¿Eliminar esta venta?')) return
+    if (!confirm(t('ventas.deleteConfirm'))) return
     await window.api.ventas.delete(id)
     load()
   }
@@ -128,9 +130,9 @@ export default function Ventas() {
       {/* Header */}
       <div className="flex justify-between items-start mb-6">
         <div>
-          <h1 className="text-xl font-bold text-slate-100 tracking-tight">Ventas</h1>
+          <h1 className="text-xl font-bold text-slate-100 tracking-tight">{t('ventas.title')}</h1>
           <div className="text-sm text-slate-500 mt-1">
-            {ventas.length} ventas · {totalUnidades} unidades totales
+            {t('ventas.count', { count: ventas.length, units: totalUnidades })}
           </div>
         </div>
         <motion.button
@@ -142,7 +144,7 @@ export default function Ventas() {
           style={showForm ? { border: '1px solid rgba(59,130,246,0.12)' } : { boxShadow: '0 4px 16px rgba(59,130,246,0.25)' }}
         >
           {showForm ? <X size={14} /> : <Plus size={14} />}
-          {showForm ? 'Cancelar' : 'Registrar venta'}
+          {showForm ? t('common.cancel') : t('ventas.newSale')}
         </motion.button>
       </div>
 
@@ -161,27 +163,27 @@ export default function Ventas() {
               style={{ border: '1px solid rgba(16,185,129,0.30)' }}
             >
               <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, #10B981, #3B82F6)' }} />
-              <div className="text-sm font-semibold text-emerald-400 mb-5">Registrar venta manual</div>
+              <div className="text-sm font-semibold text-emerald-400 mb-5">{t('ventas.registerManual')}</div>
               <form onSubmit={handleSubmit}>
                 <div className="grid grid-cols-4 gap-3 mb-4">
                   <div className="col-span-2">
-                    <label className={labelCls}>Producto</label>
+                    <label className={labelCls}>{t('ventas.product')}</label>
                     <select className={inputCls} style={inputStyle} value={form.producto_id} onChange={e => handleProductoChange(e.target.value)}>
-                      <option value="">Sin asignar</option>
+                      <option value="">{t('common.unassigned')}</option>
                       {productos.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label className={labelCls}>Unidades</label>
+                    <label className={labelCls}>{t('ventas.units')}</label>
                     <input className={inputCls} style={inputStyle} type="number" min="1" required value={form.unidades} onChange={e => setF('unidades', e.target.value)} />
                   </div>
                   <div>
-                    <label className={labelCls}>Fecha</label>
+                    <label className={labelCls}>{t('ventas.date')}</label>
                     <input className={inputCls} style={inputStyle} type="date" required value={form.fecha} onChange={e => setF('fecha', e.target.value)} />
                   </div>
                   <div className="col-span-2">
-                    <label className={labelCls}>Order ID</label>
-                    <input className={inputCls} style={inputStyle} value={form.order_id} onChange={e => setF('order_id', e.target.value)} placeholder="Opcional" />
+                    <label className={labelCls}>{t('ventas.orderId')}</label>
+                    <input className={inputCls} style={inputStyle} value={form.order_id} onChange={e => setF('order_id', e.target.value)} placeholder={t('common.optional')} />
                   </div>
                 </div>
                 <motion.button
@@ -191,7 +193,7 @@ export default function Ventas() {
                   className="bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl px-4 py-2.5 text-sm font-semibold flex items-center gap-2 transition-colors duration-150 disabled:opacity-50"
                   style={{ boxShadow: '0 4px 16px rgba(16,185,129,0.20)' }}
                 >
-                  {saving ? 'Guardando...' : 'Guardar venta'}
+                  {saving ? t('common.saving') : t('ventas.saveSale')}
                 </motion.button>
               </form>
             </div>
@@ -208,8 +210,8 @@ export default function Ventas() {
           style={{ background: '#0D1525', border: '1px solid rgba(59,130,246,0.12)' }}
         >
           <ShoppingCart size={32} className="text-slate-500 mx-auto mb-3" />
-          <div className="text-sm text-slate-500">No hay ventas registradas.</div>
-          <div className="text-xs text-slate-500 mt-1">Las ventas se pueden registrar manualmente o se importan desde liquidaciones.</div>
+          <div className="text-sm text-slate-500">{t('ventas.empty')}</div>
+          <div className="text-xs text-slate-500 mt-1">{t('ventas.emptySub')}</div>
         </motion.div>
       ) : (
         <div
@@ -221,11 +223,11 @@ export default function Ventas() {
             <table className="w-full" style={{ borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ background: 'rgba(15,23,42,0.6)' }}>
-                  <Th>Fecha</Th>
-                  <Th>Producto</Th>
-                  <Th align="right">Unidades</Th>
-                  <Th>Order ID</Th>
-                  <Th>Origen</Th>
+                  <Th>{t('ventas.table.date')}</Th>
+                  <Th>{t('ventas.table.product')}</Th>
+                  <Th align="right">{t('ventas.table.units')}</Th>
+                  <Th>{t('ventas.table.orderId')}</Th>
+                  <Th>{t('ventas.table.origin')}</Th>
                   <Th></Th>
                 </tr>
               </thead>
@@ -238,7 +240,7 @@ export default function Ventas() {
                     className="hover:bg-slate-800/30 transition-colors"
                   >
                     <Td>{v.fecha || '—'}</Td>
-                    <Td>{v.producto_nombre || <span className="text-slate-500">Sin asignar</span>}</Td>
+                    <Td>{v.producto_nombre || <span className="text-slate-500">{t('common.unassigned')}</span>}</Td>
                     <Td align="right" mono>{v.unidades}</Td>
                     <Td mono>{v.order_id || '—'}</Td>
                     <Td>

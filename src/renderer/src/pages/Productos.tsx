@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Plus, Trash2, Package, Edit3, X, Check } from 'lucide-react'
+import { Plus, Trash2, Package, Edit3, X, Check, AlertTriangle, RefreshCw, Scissors, Lock, RotateCcw } from 'lucide-react'
 import { nUSD, nDOP } from '../lib/formatters'
 import { costoEnvioINPOSDOM } from '../lib/inposdom'
 
@@ -80,6 +81,7 @@ const inputStyle = { border: '1px solid rgba(59,130,246,0.15)' }
 const labelCls = "text-xs text-slate-400 font-medium mb-1 block"
 
 export default function Productos() {
+  const { t } = useTranslation()
   const [productos, setProductos] = useState<Producto[]>([])
   const [stockMap, setStockMap] = useState<Record<string, StockData>>({})
   const [loading, setLoading] = useState(true)
@@ -88,15 +90,30 @@ export default function Productos() {
   const [saving, setSaving] = useState(false)
   const [editId, setEditId] = useState<string | null>(null)
   const [tasa, setTasa] = useState(60)
+  const [reparto, setReparto] = useState({ retiro: 40, reinv: 40, reserva: 20 })
+  const [registrando, setRegistrando] = useState<string | null>(null)
+  const [confirm, setConfirm] = useState<{ title: string; body: string; onOk: () => void } | null>(null)
+  const [retiradoMap, setRetiradoMap] = useState<Record<string, number>>({})
+  const [nuevoLoteModal, setNuevoLoteModal] = useState<{ productoId: string; nombre: string } | null>(null)
+  const [nuevoLoteForm, setNuevoLoteForm] = useState({ unidades: '', notas: '' })
+  const [guardandoLote, setGuardandoLote] = useState(false)
 
   const load = () => {
     Promise.all([
       window.api.productos.list(),
       window.api.config.get(),
-      window.api.analytics.stockPorProducto()
-    ]).then(([prods, cfg, stockData]) => {
+      window.api.analytics.stockPorProducto(),
+      window.api.retiros.sumaPorProducto()
+    ]).then(([prods, cfg, stockData, retirados]) => {
+      setRetiradoMap(retirados as Record<string, number>)
       setProductos(prods as Producto[])
-      setTasa(parseFloat((cfg as Record<string, string>).tasa_usd_dop || '60'))
+      const c = cfg as Record<string, string>
+      setTasa(parseFloat(c.tasa_usd_dop || '60'))
+      setReparto({
+        retiro: parseFloat(c.reparto_retiro || '40'),
+        reinv: parseFloat(c.reparto_reinv || '40'),
+        reserva: parseFloat(c.reparto_reserva || '20')
+      })
       const map: Record<string, StockData> = {}
       for (const s of stockData as StockData[]) {
         map[s.id] = s
@@ -156,10 +173,16 @@ export default function Productos() {
     load()
   }
 
-  const handleDelete = async (id: string, nombre: string) => {
-    if (!confirm(`¿Eliminar "${nombre}"?`)) return
-    await window.api.productos.delete(id)
-    load()
+  const handleDelete = (id: string, nombre: string) => {
+    setConfirm({
+      title: t('productos.delete.title'),
+      body: t('productos.delete.body', { nombre }),
+      onOk: async () => {
+        setConfirm(null)
+        await window.api.productos.delete(id)
+        load()
+      }
+    })
   }
 
   const handleEdit = (p: Producto) => {
@@ -182,9 +205,44 @@ export default function Productos() {
     setShowForm(true)
   }
 
+  const handleCorte = (p: Producto, ganancia: number) => {
+    const montoRetiro = ganancia * (reparto.retiro / 100)
+    const montoReinv = ganancia * (reparto.reinv / 100)
+    const montoReserva = ganancia * (reparto.reserva / 100)
+    setConfirm({
+      title: t('productos.corte.title'),
+      body: t('productos.corte.body', { nombre: p.nombre, ganancia: nUSD(ganancia), retiro: reparto.retiro, montoRetiro: nUSD(montoRetiro), reinv: reparto.reinv, montoReinv: nUSD(montoReinv), reserva: reparto.reserva, montoReserva: nUSD(montoReserva) }),
+      onOk: async () => {
+        setConfirm(null)
+        setRegistrando(p.id)
+        await window.api.cortes.crear(p.id)
+        setRegistrando(null)
+        load()
+      }
+    })
+  }
+
+  const handleNuevoLote = async () => {
+    if (!nuevoLoteModal) return
+    const u = parseInt(nuevoLoteForm.unidades || '0')
+    if (u <= 0) return
+    setGuardandoLote(true)
+    await window.api.productos.nuevoLote(nuevoLoteModal.productoId, u, nuevoLoteForm.notas)
+    setGuardandoLote(false)
+    setNuevoLoteModal(null)
+    setNuevoLoteForm({ unidades: '', notas: '' })
+    load()
+  }
+
   const calcInversion = (p: Producto) => {
     const cpUSD = p.costo_dop / tasa
-    const envio = (p.envio_manual_dop || 0) / tasa
+    const envioRaw = p.envio_manual_dop || 0
+    const envioDOP = envioRaw > 0
+      ? envioRaw
+      : p.peso_kg > 0
+        ? costoEnvioINPOSDOM(p.peso_kg * Math.max(p.unidades, 1), p.region).costoDOP
+        : 0
+    const envio = envioDOP / tasa
     return cpUSD + envio + p.etiqueta_usd
   }
 
@@ -213,7 +271,7 @@ export default function Productos() {
 
   if (loading) {
     return (
-      <motion.div {...page} className="p-6 max-w-4xl mx-auto">
+      <motion.div {...page} className="p-6 w-full">
         <div className="flex justify-between items-start mb-6">
           <div>
             <Skeleton className="h-7 w-36 mb-2" />
@@ -227,15 +285,26 @@ export default function Productos() {
   }
 
   return (
-    <motion.div {...page} className="p-6 max-w-4xl mx-auto">
+    <motion.div {...page} className="p-6 w-full">
       {/* Header */}
       <div className="flex justify-between items-start mb-6">
         <div>
-          <h1 className="text-xl font-bold text-slate-100 tracking-tight">Productos</h1>
+          <h1 className="text-xl font-bold text-slate-100 tracking-tight">{t('productos.title')}</h1>
           <div className="text-sm text-slate-500 mt-1">
-            {productos.length} producto{productos.length !== 1 ? 's' : ''} registrado{productos.length !== 1 ? 's' : ''}
+            {productos.length} {productos.length !== 1 ? t('productos.registeredPlural') : t('productos.registered')}
           </div>
         </div>
+        <div className="flex gap-2">
+        <motion.button
+          whileTap={{ scale: 0.96 }}
+          onClick={() => load()}
+          className="bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium flex items-center gap-2 transition-colors duration-150"
+          style={{ border: '1px solid rgba(59,130,246,0.12)' }}
+          title={t('common.refresh')}
+        >
+          <RefreshCw size={14} />
+          {t('common.refresh')}
+        </motion.button>
         <motion.button
           whileTap={{ scale: 0.96 }}
           onClick={() => { setShowForm(!showForm); setEditId(null); setForm(emptyForm()) }}
@@ -245,8 +314,9 @@ export default function Productos() {
           style={showForm ? { border: '1px solid rgba(59,130,246,0.12)' } : { boxShadow: '0 4px 16px rgba(59,130,246,0.25)' }}
         >
           {showForm ? <X size={14} /> : <Plus size={14} />}
-          {showForm ? 'Cancelar' : 'Nuevo producto'}
+          {showForm ? t('common.cancel') : t('productos.newProduct')}
         </motion.button>
+        </div>
       </div>
 
       {/* Form */}
@@ -265,73 +335,73 @@ export default function Productos() {
             >
               <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, #3B82F6, #8B5CF6)' }} />
               <div className="text-sm font-semibold text-slate-200 mb-5">
-                {editId ? 'Editar producto' : 'Agregar producto'}
+                {editId ? t('productos.editProduct') : t('productos.addProduct')}
               </div>
               <form onSubmit={handleSubmit}>
                 <div className="grid grid-cols-3 gap-3 mb-3">
                   <div className="col-span-2">
-                    <label className={labelCls}>Nombre del producto *</label>
-                    <input className={inputCls} style={inputStyle} required value={form.nombre} onChange={e => setF('nombre', e.target.value)} placeholder="Ej: Lactoval 10 unidades" />
+                    <label className={labelCls}>{t('productos.name')}</label>
+                    <input className={inputCls} style={inputStyle} required value={form.nombre} onChange={e => setF('nombre', e.target.value)} placeholder={t('productos.namePlaceholder')} />
                   </div>
                   <div>
-                    <label className={labelCls}>Alias</label>
+                    <label className={labelCls}>{t('productos.alias')}</label>
                     <input className={inputCls} style={inputStyle} value={form.alias} onChange={e => setF('alias', e.target.value)} placeholder="Ej: LV10" />
                   </div>
                   <div>
-                    <label className={labelCls}>Unidades</label>
+                    <label className={labelCls}>{t('productos.units')}</label>
                     <input className={inputCls} style={inputStyle} type="number" min="0" value={form.unidades} onChange={e => setF('unidades', e.target.value)} placeholder="0" />
                   </div>
                   <div>
-                    <label className={labelCls}>Costo total (RD$)</label>
+                    <label className={labelCls}>{t('productos.totalCostDOP')}</label>
                     <input className={inputCls} style={inputStyle} type="number" step="0.01" value={form.costo_dop} onChange={e => setF('costo_dop', e.target.value)} placeholder="0.00" />
                   </div>
                   <div>
-                    <label className={labelCls}>Peso por unidad (kg)</label>
+                    <label className={labelCls}>{t('productos.weightPerUnit')}</label>
                     <input className={inputCls} style={inputStyle} type="number" step="0.01" value={form.peso_kg} onChange={e => setF('peso_kg', e.target.value)} placeholder="0.00" />
                   </div>
                   <div>
-                    <label className={labelCls}>Región destino</label>
+                    <label className={labelCls}>{t('productos.region')}</label>
                     <select className={inputCls} style={inputStyle} value={form.region} onChange={e => setF('region', e.target.value)}>
-                      <option value="america">América</option>
-                      <option value="europa">Europa</option>
-                      <option value="resto">Resto del mundo</option>
+                      <option value="america">{t('productos.regionAmerica')}</option>
+                      <option value="europa">{t('productos.regionEuropa')}</option>
+                      <option value="resto">{t('productos.regionResto')}</option>
                     </select>
                   </div>
                   <div>
-                    <label className={labelCls}>Etiquetas Amazon (US$)</label>
+                    <label className={labelCls}>{t('productos.amazonLabels')}</label>
                     <input className={inputCls} style={inputStyle} type="number" step="0.01" value={form.etiqueta_usd} onChange={e => setF('etiqueta_usd', e.target.value)} placeholder="0.00" />
                   </div>
                   <div>
-                    <label className={labelCls}>Envío manual (RD$)</label>
-                    <input className={inputCls} style={inputStyle} type="number" step="0.01" value={form.envio_manual_dop} onChange={e => setF('envio_manual_dop', e.target.value)} placeholder="Vacío = INPOSDOM" />
+                    <label className={labelCls}>{t('productos.manualShipping')}</label>
+                    <input className={inputCls} style={inputStyle} type="number" step="0.01" value={form.envio_manual_dop} onChange={e => setF('envio_manual_dop', e.target.value)} placeholder={t('productos.manualShippingPlaceholder')} />
                   </div>
                   <div>
-                    <label className={labelCls}>Precio venta (US$)</label>
+                    <label className={labelCls}>{t('productos.salePrice')}</label>
                     <input className={inputCls} style={inputStyle} type="number" step="0.01" value={form.precio_venta_usd} onChange={e => setF('precio_venta_usd', e.target.value)} placeholder="0.00" />
                   </div>
                   <div>
-                    <label className={labelCls}>Descuento Amazon (US$)</label>
+                    <label className={labelCls}>{t('productos.amazonDiscount')}</label>
                     <input className={inputCls} style={inputStyle} type="number" step="0.01" value={form.desc_amazon_usd} onChange={e => setF('desc_amazon_usd', e.target.value)} placeholder="0.00" />
                   </div>
                   <div>
-                    <label className={labelCls}>Códigos ASIN/SKU</label>
+                    <label className={labelCls}>{t('productos.aliasCodes')}</label>
                     <input className={inputCls} style={inputStyle} value={form.codigos} onChange={e => setF('codigos', e.target.value)} placeholder="B08XYZ, B09ABC" />
                   </div>
                   <div>
-                    <label className={labelCls}>Alerta de stock (unidades)</label>
+                    <label className={labelCls}>{t('productos.stockAlert')}</label>
                     <input className={inputCls} style={inputStyle} type="number" min="0" value={form.stock_alerta} onChange={e => setF('stock_alerta', e.target.value)} placeholder="10" />
                   </div>
                 </div>
 
                 {/* Notas (P8) */}
                 <div className="mb-3">
-                  <label className={labelCls}>Notas del lote</label>
+                  <label className={labelCls}>{t('productos.lotNotes')}</label>
                   <textarea
                     className={inputCls}
                     style={{ ...inputStyle, resize: 'vertical', minHeight: 64 }}
                     value={form.notas}
                     onChange={e => setF('notas', e.target.value)}
-                    placeholder="Notas sobre este lote, proveedor, detalles especiales..."
+                    placeholder={t('productos.lotNotesPlaceholder')}
                   />
                 </div>
 
@@ -341,17 +411,22 @@ export default function Productos() {
                     className="rounded-xl p-4 mb-4 flex gap-5 flex-wrap"
                     style={{ background: 'rgba(59,130,246,0.06)', border: '1px solid rgba(59,130,246,0.15)' }}
                   >
-                    <CalcItem label="Costo envío INPOSDOM" value={nDOP(inposdom.costoDOP / tasa, tasa)} sub={`${inposdom.cajas} caja${inposdom.cajas !== 1 ? 's' : ''}`} />
-                    <CalcItem label="Envío usado" value={nUSD(envioUSD)} />
-                    <CalcItem label="Costo por unidad" value={nUSD(costoUnit)} color="#60A5FA" />
+                    <CalcItem label={t('productos.calc.inposdomShipping')} value={`RD$${inposdom.costoDOP.toLocaleString('en-US', { maximumFractionDigits: 0 })}`} sub={`${inposdom.cajas} ${inposdom.cajas !== 1 ? t('productos.calc.boxesPlural') : t('productos.calc.boxes')}`} />
+                    <CalcItem label={t('productos.calc.usedShipping')} value={nUSD(envioUSD)} />
+                    <CalcItem label={t('productos.calc.costPerUnit')} value={nUSD(costoUnit)} color="#60A5FA" />
                     <CalcItem
-                      label="Margen bruto"
+                      label={t('productos.calc.grossMargin')}
                       value={`${margenPct.toFixed(1)}%`}
                       color={margenPct >= 20 ? '#10B981' : margenPct >= 0 ? '#F59E0B' : '#EF4444'}
                     />
                     <CalcItem
-                      label="Ganancia/unidad"
+                      label={t('productos.calc.profitPerUnit')}
                       value={nUSD(margenUnit)}
+                      color={margenUnit >= 0 ? '#10B981' : '#EF4444'}
+                    />
+                    <CalcItem
+                      label={t('productos.calc.totalLotProfit')}
+                      value={nUSD(margenUnit * unidades)}
                       color={margenUnit >= 0 ? '#10B981' : '#EF4444'}
                     />
                   </div>
@@ -366,7 +441,7 @@ export default function Productos() {
                     style={{ boxShadow: '0 4px 16px rgba(59,130,246,0.25)' }}
                   >
                     <Check size={14} />
-                    {saving ? 'Guardando...' : (editId ? 'Actualizar' : 'Guardar producto')}
+                    {saving ? t('common.saving') : (editId ? t('common.update') : t('productos.saveProduct'))}
                   </motion.button>
                   <motion.button
                     type="button"
@@ -375,7 +450,7 @@ export default function Productos() {
                     className="bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-slate-100 rounded-xl px-4 py-2.5 text-sm font-medium flex items-center gap-2 transition-colors duration-150"
                     style={{ border: '1px solid rgba(59,130,246,0.12)' }}
                   >
-                    Cancelar
+                    {t('common.cancel')}
                   </motion.button>
                 </div>
               </form>
@@ -393,169 +468,367 @@ export default function Productos() {
           style={{ background: '#0D1525', border: '1px solid rgba(59,130,246,0.12)' }}
         >
           <Package size={32} className="text-slate-500 mx-auto mb-3" />
-          <div className="text-sm text-slate-500">No hay productos registrados. Agrega tu primer producto.</div>
+          <div className="text-sm text-slate-500">{t('productos.empty')}</div>
         </motion.div>
       ) : (
-        <motion.div variants={containerVariants} initial="initial" animate="animate" className="flex flex-col gap-3">
-          <AnimatePresence>
-            {productos.map(p => {
-              const inv = calcInversion(p)
-              const margen = calcMargen(p)
-              const sd = stockMap[p.id]
-              const vendidas = sd?.vendidas_tx ?? 0
-              const restantes = Math.max(p.unidades - vendidas, 0)
-              const stockAlerta = p.stock_alerta ?? 10
-              const stockBajo = p.unidades > 0 && restantes < stockAlerta
-              const stockOk = p.unidades > 0 && restantes >= stockAlerta
+        <div className="rounded-2xl overflow-x-auto" style={{ border: '1px solid rgba(59,130,246,0.12)' }}>
+          <table className="w-full text-xs border-collapse min-w-[1100px]">
+            <thead>
+              <tr style={{ background: '#0D1525', borderBottom: '1px solid rgba(59,130,246,0.12)' }}>
+                <th className="text-left px-4 py-3 text-slate-400 font-semibold">{t('productos.table.product')}</th>
+                <th className="text-center px-3 py-3 text-slate-400 font-semibold">{t('productos.table.stock')}</th>
+                <th className="text-right px-3 py-3 text-slate-400 font-semibold">{t('productos.table.investment')}</th>
+                <th className="text-right px-3 py-3 text-slate-400 font-semibold">{t('productos.table.priceMargin')}</th>
+                <th className="text-right px-3 py-3 text-slate-400 font-semibold">{t('productos.table.profitPerUnit')}</th>
+                <th className="text-left px-3 py-3 text-slate-400 font-semibold">Retiro ({reparto.retiro}/{reparto.reinv}/{reparto.reserva})</th>
+                <th className="text-center px-3 py-3 text-slate-400 font-semibold">{t('productos.table.roi')}</th>
+                <th className="text-center px-3 py-3 text-slate-400 font-semibold">{t('productos.table.speed')}</th>
+                <th className="text-center px-3 py-3 text-slate-400 font-semibold">{t('productos.table.actions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {productos.map((p, idx) => {
+                const inv = calcInversion(p)
+                const margen = calcMargen(p)
+                const sd = stockMap[p.id]
+                const vendidas = sd?.vendidas_tx ?? 0
+                const restantes = Math.max(p.unidades - vendidas, 0)
+                const stockAlerta = p.stock_alerta ?? 10
+                const stockBajo = p.unidades > 0 && restantes < stockAlerta
 
-              // P1: ROI real
-              // We don't have per-product transaction income here without more data
-              // Use projected income from precio_venta * vendidas as approximation
-              const ingresosEst = vendidas * (p.precio_venta_usd - p.desc_amazon_usd)
-              const roi = calcROI(p, vendidas, ingresosEst)
-              const roiColor = roi === null ? '#64748B' : roi > 20 ? '#10B981' : roi >= 0 ? '#F59E0B' : '#EF4444'
+                const ingresosEst = vendidas * (p.precio_venta_usd - p.desc_amazon_usd)
+                const roi = calcROI(p, vendidas, ingresosEst)
+                const roiColor = roi === null ? '#64748B' : roi > 20 ? '#10B981' : roi >= 0 ? '#F59E0B' : '#EF4444'
 
-              // P5: Velocidad
-              const vel = calcVelocidad(p, sd)
-              const diasStock = vel && vel > 0 && p.unidades > 0 ? Math.floor(restantes / vel) : null
-              const diasColor = diasStock === null ? '#64748B' : diasStock < 14 ? '#EF4444' : diasStock <= 30 ? '#F59E0B' : '#10B981'
+                const vel = calcVelocidad(p, sd)
+                const diasStock = vel && vel > 0 && p.unidades > 0 ? Math.floor(restantes / vel) : null
+                const diasColor = diasStock === null ? '#64748B' : diasStock < 14 ? '#EF4444' : diasStock <= 30 ? '#F59E0B' : '#10B981'
 
-              const progPct = p.unidades > 0 ? Math.min((vendidas / p.unidades) * 100, 100) : 0
+                const progPct = p.unidades > 0 ? Math.min((vendidas / p.unidades) * 100, 100) : 0
+                const stockCompleto = p.unidades > 0 && vendidas >= p.unidades
 
-              return (
-                <motion.div
-                  key={p.id}
-                  variants={itemVariants}
-                  layout
-                  whileHover={{ y: -1 }}
-                  transition={{ duration: 0.15 }}
-                  className="bg-slate-900 rounded-2xl p-5 relative overflow-hidden"
-                  style={{ border: `1px solid ${stockBajo ? 'rgba(239,68,68,0.25)' : 'rgba(59,130,246,0.12)'}` }}
-                >
-                  <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, #3B82F6, #8B5CF6)' }} />
-                  <div className="flex items-start gap-3">
-                    <div className="flex-1 min-w-0">
-                      {/* Name row */}
-                      <div className="flex items-center gap-2 flex-wrap mb-1">
-                        <span className="font-semibold text-sm text-slate-100">{p.nombre}</span>
+                const invUnit = inv / Math.max(p.unidades, 1)
+                const neto = p.precio_venta_usd - p.desc_amazon_usd
+                const ganUnit = neto - invUnit
+                const ganTotal = ganUnit * p.unidades
+                const retiradoYa = retiradoMap[p.id] ?? 0
+                const disponible = Math.max(ganTotal - retiradoYa, 0)
+                const ganColor = ganUnit >= 0 ? '#10B981' : '#EF4444'
+                const margenColor = margen >= 20 ? '#10B981' : margen >= 0 ? '#F59E0B' : '#EF4444'
+
+                return (
+                  <tr
+                    key={p.id}
+                    style={{
+                      background: idx % 2 === 0 ? '#0a1120' : '#0D1525',
+                      borderBottom: '1px solid rgba(59,130,246,0.06)',
+                      borderLeft: stockBajo ? '3px solid rgba(239,68,68,0.5)' : '3px solid transparent'
+                    }}
+                  >
+                    {/* Producto */}
+                    <td className="px-4 py-3">
+                      <div className="font-semibold text-slate-100 text-xs truncate">{p.nombre}</div>
+                      <div className="flex items-center gap-1 mt-1 flex-wrap">
                         {p.alias && (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400">
-                            {p.alias}
-                          </span>
+                          <span className="text-[11px] font-semibold px-1.5 py-px rounded-full bg-blue-500/10 text-blue-400">{p.alias}</span>
                         )}
-                        <span className={
-                          p.estado === 'abierto'
-                            ? 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400'
-                            : 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-700/60 text-slate-400'
-                        }>
-                          {p.estado}
-                        </span>
-                        {/* P2: Stock badge */}
-                        {p.unidades > 0 && stockBajo && (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-red-500/15 text-red-400">
-                            🔴 Stock bajo
-                          </span>
-                        )}
-                        {p.unidades > 0 && stockOk && (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400">
-                            ✅ En stock
-                          </span>
-                        )}
-                        {/* P1: ROI badge */}
-                        {roi !== null && (
-                          <span
-                            className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
-                            style={{ background: `${roiColor}18`, color: roiColor }}
-                          >
-                            ROI {roi.toFixed(1)}%
-                          </span>
-                        )}
+                        <span className={p.estado === 'abierto'
+                          ? 'text-[11px] px-1.5 py-px rounded-full bg-emerald-500/10 text-emerald-400'
+                          : 'text-[11px] px-1.5 py-px rounded-full bg-slate-700/60 text-slate-400'
+                        }>{p.estado}</span>
+                        {stockBajo && <span className="text-[11px] text-red-400">🔴 {t('productos.table.stockLow')}</span>}
                       </div>
-                      {p.codigos && <div className="text-[11px] text-slate-500 mb-2">ASINs: {p.codigos}</div>}
+                      {p.codigos && <div className="text-[11px] text-slate-600 mt-0.5 truncate">{p.codigos}</div>}
+                      {p.notas && <div className="text-[11px] italic text-slate-500 mt-0.5 truncate">{p.notas}</div>}
+                    </td>
 
-                      {/* P2: Stock progress */}
-                      {p.unidades > 0 && (
-                        <div className="mb-3">
-                          <div className="flex justify-between text-[10px] text-slate-500 mb-1">
-                            <span>{vendidas} vendidas / {p.unidades} totales</span>
-                            <span style={{ color: stockBajo ? '#EF4444' : '#64748B' }}>
-                              {restantes} restantes (alerta: {stockAlerta})
-                            </span>
-                          </div>
-                          <div className="h-1.5 rounded-full overflow-hidden" style={{ background: 'rgba(59,130,246,0.10)' }}>
-                            <div
-                              className="h-full rounded-full transition-all duration-700"
-                              style={{
-                                width: `${progPct}%`,
-                                background: progPct >= 80 ? '#EF4444' : progPct >= 50 ? '#F59E0B' : '#3B82F6'
-                              }}
-                            />
-                          </div>
-                        </div>
-                      )}
-
-                      <div className="flex gap-5 flex-wrap">
-                        <Stat label="Unidades lote" value={String(p.unidades)} />
-                        <Stat label="Inversión total" value={nUSD(inv)} mono />
-                        <Stat label="Costo DOP" value={`RD$${p.costo_dop.toLocaleString('en-US', { maximumFractionDigits: 0 })}`} mono />
-                        <Stat label="Peso/u" value={`${p.peso_kg}kg`} />
-                        <Stat label="Región" value={p.region} />
-                        <Stat label="Precio venta" value={nUSD(p.precio_venta_usd)} mono />
-                        <Stat
-                          label="Margen"
-                          value={`${margen.toFixed(1)}%`}
-                          color={margen >= 20 ? '#10B981' : margen >= 0 ? '#F59E0B' : '#EF4444'}
+                    {/* Stock */}
+                    <td className="px-3 py-3 text-center min-w-[110px]">
+                      <div className="text-slate-300 font-mono">{vendidas}<span className="text-slate-600">/{p.unidades}</span></div>
+                      <div className="text-[11px] text-slate-500 mb-1">{restantes} {t('productos.table.remaining')}</div>
+                      <div className="h-1 rounded-full overflow-hidden w-full" style={{ background: 'rgba(59,130,246,0.10)' }}>
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${progPct}%`,
+                            background: progPct >= 80 ? '#EF4444' : progPct >= 50 ? '#F59E0B' : '#3B82F6'
+                          }}
                         />
-                        {/* P5: Velocidad de ventas */}
-                        {vel !== null && (
-                          <Stat
-                            label="Vel. ventas"
-                            value={`${vel.toFixed(2)}/día`}
-                            color="#64748B"
-                          />
-                        )}
-                        {diasStock !== null && (
-                          <Stat
-                            label="Días de stock"
-                            value={`~${diasStock} días`}
-                            color={diasColor}
-                          />
-                        )}
                       </div>
+                    </td>
 
-                      {/* P8: Notas */}
-                      {p.notas && (
-                        <div className="mt-2.5 text-[11px] italic text-slate-500 border-l-2 border-blue-500/20 pl-2">
-                          {p.notas}
+                    {/* Inversión */}
+                    <td className="px-3 py-3 text-right">
+                      <div className="font-mono font-semibold text-slate-200">{nUSD(inv)}</div>
+                      <div className="text-[11px] text-slate-500">{nUSD(invUnit)}/u</div>
+                      <div className="text-[11px] text-slate-600">RD${p.costo_dop.toLocaleString('en-US', { maximumFractionDigits: 0 })}</div>
+                    </td>
+
+                    {/* Precio / Margen */}
+                    <td className="px-3 py-3 text-right">
+                      <div className="font-mono font-semibold text-slate-200">{nUSD(p.precio_venta_usd)}</div>
+                      <div className="text-[11px] font-semibold" style={{ color: margenColor }}>{margen.toFixed(1)}% {t('productos.table.margin')}</div>
+                      {p.peso_kg > 0 && <div className="text-[11px] text-slate-600">{p.peso_kg}kg · {p.region}</div>}
+                    </td>
+
+                    {/* Ganancia */}
+                    <td className="px-3 py-3 text-right">
+                      <div className="font-mono font-semibold" style={{ color: ganColor }}>{nUSD(ganUnit)}<span className="text-slate-500 font-normal">/u</span></div>
+                      <div className="font-mono text-xs" style={{ color: ganColor }}>{nUSD(ganTotal)} {t('productos.table.total')}</div>
+                    </td>
+
+                    {/* Retiro / Corte */}
+                    <td className="px-3 py-3 min-w-[200px]">
+                      {p.estado === 'cerrado' ? (
+                        <div className="flex flex-col gap-1.5">
+                          <span className="text-[11px] text-slate-500 italic">{t('productos.retiro.lotClosed')}</span>
+                          <motion.button
+                            whileTap={{ scale: 0.96 }}
+                            className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 whitespace-nowrap"
+                            style={{ background: 'rgba(59,130,246,0.10)', border: '1px solid rgba(59,130,246,0.25)', color: '#60A5FA' }}
+                            onClick={() => { setNuevoLoteModal({ productoId: p.id, nombre: p.nombre }); setNuevoLoteForm({ unidades: '', notas: '' }) }}
+                          >
+                            <RotateCcw size={10} />
+                            {t('productos.retiro.newLot')}
+                          </motion.button>
+                        </div>
+                      ) : stockCompleto ? (
+                        <div className="flex flex-col gap-1.5">
+                          <div className="text-[11px] font-semibold text-emerald-400 mb-0.5">{t('productos.retiro.stockComplete')}</div>
+                          {/* Disponible para retirar */}
+                          <div className="flex items-center gap-2 rounded-lg px-2 py-1" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.15)' }}>
+                            <span className="text-emerald-400 text-sm">💰</span>
+                            <div>
+                              <div className="font-mono text-xs font-semibold text-emerald-400">{nUSD(ganTotal * reparto.retiro / 100)} <span className="text-[10px] text-emerald-700">{reparto.retiro}%</span></div>
+                              <div className="text-[10px] text-slate-500">{t('productos.retiro.toWithdraw')}</div>
+                            </div>
+                          </div>
+                          {/* Para reinvertir */}
+                          <div className="flex items-center gap-2 rounded-lg px-2 py-1" style={{ background: 'rgba(59,130,246,0.08)', border: '1px solid rgba(59,130,246,0.15)' }}>
+                            <span className="text-blue-400 text-sm">🔄</span>
+                            <div>
+                              <div className="font-mono text-xs font-semibold text-blue-400">{nUSD(ganTotal * reparto.reinv / 100)} <span className="text-[10px] text-blue-700">{reparto.reinv}%</span></div>
+                              <div className="text-[10px] text-slate-500">{t('productos.retiro.toReinvest')}</div>
+                            </div>
+                          </div>
+                          {/* Fondo imprevistos */}
+                          <div className="flex items-center gap-2 rounded-lg px-2 py-1" style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.15)' }}>
+                            <span className="text-amber-400 text-sm">🛡️</span>
+                            <div>
+                              <div className="font-mono text-xs font-semibold text-amber-400">{nUSD(ganTotal * reparto.reserva / 100)} <span className="text-[10px] text-amber-700">{reparto.reserva}%</span></div>
+                              <div className="text-[10px] text-slate-500">{t('productos.retiro.emergencyFund')}</div>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col gap-1">
+                          <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                            <Lock size={10} className="text-slate-600" />
+                            <span>{t('productos.retiro.incomplete', { vendidas, unidades: p.unidades })}</span>
+                          </div>
+                          <div className="text-[10px] text-slate-600">{t('productos.retiro.incompleteSub')}</div>
+                          {ganTotal > 0 && (
+                            <div className="text-[10px] text-slate-500 font-mono">{t('productos.retiro.estimatedProfit')} {nUSD(ganTotal)}</div>
+                          )}
                         </div>
                       )}
-                    </div>
+                    </td>
 
-                    <div className="flex gap-2 flex-shrink-0">
-                      <motion.button
-                        whileTap={{ scale: 0.92 }}
-                        className="p-2 rounded-xl text-slate-500 hover:text-blue-400 transition-colors"
-                        style={{ border: '1px solid rgba(59,130,246,0.12)' }}
-                        onClick={() => handleEdit(p)}
-                      >
-                        <Edit3 size={13} />
-                      </motion.button>
-                      <motion.button
-                        whileTap={{ scale: 0.92 }}
-                        className="p-2 rounded-xl text-red-400 hover:bg-red-500/10 transition-colors"
-                        style={{ border: '1px solid rgba(239,68,68,0.20)' }}
-                        onClick={() => handleDelete(p.id, p.nombre)}
-                      >
-                        <Trash2 size={13} />
-                      </motion.button>
-                    </div>
-                  </div>
-                </motion.div>
-              )
-            })}
-          </AnimatePresence>
-        </motion.div>
+                    {/* ROI */}
+                    <td className="px-3 py-3 text-center">
+                      {roi !== null ? (
+                        <span
+                          className="text-xs font-semibold px-2 py-0.5 rounded-full"
+                          style={{ background: `${roiColor}18`, color: roiColor }}
+                        >
+                          {roi.toFixed(1)}%
+                        </span>
+                      ) : <span className="text-slate-600">—</span>}
+                    </td>
+
+                    {/* Velocidad */}
+                    <td className="px-3 py-3 text-center">
+                      {vel !== null ? (
+                        <>
+                          <div className="text-slate-300 font-mono">{vel.toFixed(2)}<span className="text-slate-500">{t('productos.table.perDay')}</span></div>
+                          {diasStock !== null && (
+                            <div className="text-[11px]" style={{ color: diasColor }}>{t('productos.table.stockLeft', { days: diasStock })}</div>
+                          )}
+                        </>
+                      ) : <span className="text-slate-600">—</span>}
+                    </td>
+
+                    {/* Acciones */}
+                    <td className="px-3 py-3">
+                      <div className="flex flex-col gap-1.5 items-center">
+                        {p.estado !== 'cerrado' && p.unidades > 0 && (
+                          <motion.button
+                            whileTap={{ scale: 0.96 }}
+                            disabled={registrando === p.id || !stockCompleto}
+                            className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 whitespace-nowrap"
+                            style={stockCompleto
+                              ? { background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.25)', color: '#10B981', opacity: registrando === p.id ? 0.5 : 1 }
+                              : { background: 'rgba(100,116,139,0.08)', border: '1px solid rgba(100,116,139,0.15)', color: '#475569', cursor: 'not-allowed' }
+                            }
+                            onClick={() => stockCompleto && handleCorte(p, ganTotal)}
+                            title={stockCompleto ? t('productos.corte.title') : t('productos.corte.missing', { n: restantes })}
+                          >
+                            {stockCompleto ? <Scissors size={10} /> : <Lock size={10} />}
+                            {registrando === p.id ? t('productos.corte.processing') : stockCompleto ? t('productos.corte.makeCutoff') : t('productos.corte.missing', { n: restantes })}
+                          </motion.button>
+                        )}
+                        <div className="flex gap-1.5">
+                          <motion.button
+                            whileTap={{ scale: 0.92 }}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-blue-400 transition-colors"
+                            style={{ border: '1px solid rgba(59,130,246,0.15)' }}
+                            onClick={() => handleEdit(p)}
+                            title={t('common.edit')}
+                          >
+                            <Edit3 size={12} />
+                          </motion.button>
+                          <motion.button
+                            whileTap={{ scale: 0.92 }}
+                            className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/10 transition-colors"
+                            style={{ border: '1px solid rgba(239,68,68,0.20)' }}
+                            onClick={() => handleDelete(p.id, p.nombre)}
+                            title={t('common.delete')}
+                          >
+                            <Trash2 size={12} />
+                          </motion.button>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
+      {/* Nuevo lote modal */}
+      <AnimatePresence>
+        {nuevoLoteModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center"
+            style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }}
+            onClick={() => setNuevoLoteModal(null)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.92, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.92, y: 12 }}
+              transition={{ duration: 0.15 }}
+              className="bg-slate-900 rounded-2xl p-6 w-full max-w-sm relative overflow-hidden"
+              style={{ border: '1px solid rgba(59,130,246,0.20)' }}
+              onClick={e => e.stopPropagation()}
+            >
+              <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, #3B82F6, #8B5CF6)' }} />
+              <div className="flex items-center gap-2 mb-4">
+                <RotateCcw size={14} className="text-blue-400" />
+                <div className="font-semibold text-slate-100 text-sm">{t('productos.nuevoLote.title')}</div>
+              </div>
+              <div className="text-xs text-slate-400 mb-4 truncate">{nuevoLoteModal.nombre}</div>
+              <div className="mb-3">
+                <label className={labelCls}>{t('productos.nuevoLote.units')}</label>
+                <input
+                  className={inputCls}
+                  style={inputStyle}
+                  type="number"
+                  min="1"
+                  autoFocus
+                  value={nuevoLoteForm.unidades}
+                  onChange={e => setNuevoLoteForm(f => ({ ...f, unidades: e.target.value }))}
+                  placeholder={t('productos.nuevoLote.unitsPlaceholder')}
+                />
+              </div>
+              <div className="mb-5">
+                <label className={labelCls}>{t('productos.lotNotes')}</label>
+                <input
+                  className={inputCls}
+                  style={inputStyle}
+                  value={nuevoLoteForm.notas}
+                  onChange={e => setNuevoLoteForm(f => ({ ...f, notas: e.target.value }))}
+                  placeholder={t('productos.nuevoLote.notesPlaceholder')}
+                />
+              </div>
+              <div className="flex gap-2 justify-end">
+                <button
+                  onClick={() => setNuevoLoteModal(null)}
+                  className="px-4 py-2 rounded-xl text-sm font-medium text-slate-400 hover:text-slate-200 transition-colors"
+                  style={{ border: '1px solid rgba(59,130,246,0.12)' }}
+                >
+                  {t('common.cancel')}
+                </button>
+                <motion.button
+                  whileTap={{ scale: 0.96 }}
+                  onClick={handleNuevoLote}
+                  disabled={guardandoLote || !nuevoLoteForm.unidades || parseInt(nuevoLoteForm.unidades) <= 0}
+                  className="px-4 py-2 rounded-xl text-sm font-semibold text-white transition-colors disabled:opacity-50"
+                  style={{ background: '#3B82F6', boxShadow: '0 4px 12px rgba(59,130,246,0.25)' }}
+                >
+                  {guardandoLote ? t('productos.nuevoLote.opening') : t('productos.nuevoLote.open')}
+                </motion.button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Confirm modal */}
+      <AnimatePresence>
+        {confirm && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center"
+            style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }}
+            onClick={() => setConfirm(null)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.92, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.92, y: 12 }}
+              transition={{ duration: 0.15 }}
+              className="bg-slate-900 rounded-2xl p-6 w-full max-w-sm relative overflow-hidden"
+              style={{ border: '1px solid rgba(59,130,246,0.20)' }}
+              onClick={e => e.stopPropagation()}
+            >
+              <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, #3B82F6, #8B5CF6)' }} />
+              <div className="flex items-start gap-3 mb-5">
+                <div className="mt-0.5 p-2 rounded-xl" style={{ background: 'rgba(239,68,68,0.10)' }}>
+                  <AlertTriangle size={16} className="text-red-400" />
+                </div>
+                <div>
+                  <div className="font-semibold text-slate-100 text-sm mb-1">{confirm.title}</div>
+                  <div className="text-xs text-slate-400 leading-relaxed">{confirm.body}</div>
+                </div>
+              </div>
+              <div className="flex gap-2 justify-end">
+                <button
+                  onClick={() => setConfirm(null)}
+                  className="px-4 py-2 rounded-xl text-sm font-medium text-slate-400 hover:text-slate-200 transition-colors"
+                  style={{ border: '1px solid rgba(59,130,246,0.12)' }}
+                >
+                  {t('common.cancel')}
+                </button>
+                <motion.button
+                  whileTap={{ scale: 0.96 }}
+                  onClick={confirm.onOk}
+                  className="px-4 py-2 rounded-xl text-sm font-semibold text-white transition-colors"
+                  style={{ background: '#EF4444', boxShadow: '0 4px 12px rgba(239,68,68,0.25)' }}
+                >
+                  {t('common.confirm')}
+                </motion.button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.div>
   )
 }
@@ -563,9 +836,9 @@ export default function Productos() {
 function CalcItem({ label, value, sub, color }: { label: string; value: string; sub?: string; color?: string }) {
   return (
     <div>
-      <div className="text-[10px] text-slate-500 mb-1">{label}</div>
+      <div className="text-xs text-slate-500 mb-1">{label}</div>
       <div className="font-mono text-sm font-semibold" style={{ color: color || '#F1F5F9' }}>{value}</div>
-      {sub && <div className="text-[10px] text-slate-500 mt-0.5">{sub}</div>}
+      {sub && <div className="text-xs text-slate-500 mt-0.5">{sub}</div>}
     </div>
   )
 }
@@ -573,7 +846,7 @@ function CalcItem({ label, value, sub, color }: { label: string; value: string; 
 function Stat({ label, value, mono, color }: { label: string; value: string; mono?: boolean; color?: string }) {
   return (
     <div>
-      <div className="text-[10px] text-slate-500 mb-0.5">{label}</div>
+      <div className="text-xs text-slate-500 mb-0.5">{label}</div>
       <div
         className="text-xs font-medium"
         style={{

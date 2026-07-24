@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Plus, Trash2, TrendingDown, X } from 'lucide-react'
 import { nUSD, hoy } from '../lib/formatters'
@@ -49,6 +50,7 @@ const inputStyle = { border: '1px solid rgba(59,130,246,0.15)' }
 const labelCls = "text-xs text-slate-400 font-medium mb-1 block"
 
 export default function Devoluciones() {
+  const { t } = useTranslation()
   const [devoluciones, setDevoluciones] = useState<Devolucion[]>([])
   const [productos, setProductos] = useState<Producto[]>([])
   const [loading, setLoading] = useState(true)
@@ -89,7 +91,7 @@ export default function Devoluciones() {
   }
 
   const handleDelete = async (id: string) => {
-    if (!confirm('¿Eliminar esta devolución?')) return
+    if (!confirm(t('devoluciones.deleteConfirm'))) return
     await window.api.devoluciones.delete(id)
     load()
   }
@@ -121,10 +123,9 @@ export default function Devoluciones() {
       {/* Header */}
       <div className="flex justify-between items-start mb-6">
         <div>
-          <h1 className="text-xl font-bold text-slate-100 tracking-tight">Devoluciones</h1>
+          <h1 className="text-xl font-bold text-slate-100 tracking-tight">{t('devoluciones.title')}</h1>
           <div className="text-sm text-slate-500 mt-1">
-            {devoluciones.length} devoluciones · Total:{' '}
-            <span className="font-mono text-red-400">{nUSD(totalDev)}</span>
+            {t('devoluciones.count', { count: devoluciones.length, amount: <span key="amt" className="font-mono text-red-400">{nUSD(totalDev)}</span> })}
           </div>
         </div>
         <motion.button
@@ -136,7 +137,7 @@ export default function Devoluciones() {
           style={showForm ? { border: '1px solid rgba(59,130,246,0.12)' } : { boxShadow: '0 4px 16px rgba(59,130,246,0.25)' }}
         >
           {showForm ? <X size={14} /> : <Plus size={14} />}
-          {showForm ? 'Cancelar' : 'Registrar devolución'}
+          {showForm ? t('common.cancel') : t('devoluciones.registerReturn')}
         </motion.button>
       </div>
 
@@ -155,27 +156,27 @@ export default function Devoluciones() {
               style={{ border: '1px solid rgba(239,68,68,0.30)' }}
             >
               <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, #EF4444, #8B5CF6)' }} />
-              <div className="text-sm font-semibold text-red-400 mb-5">Nueva devolución</div>
+              <div className="text-sm font-semibold text-red-400 mb-5">{t('devoluciones.newReturn')}</div>
               <form onSubmit={handleSubmit}>
                 <div className="grid grid-cols-3 gap-3 mb-3">
                   <div className="col-span-1">
-                    <label className={labelCls}>Producto (opcional)</label>
+                    <label className={labelCls}>{t('devoluciones.product')}</label>
                     <select className={inputCls} style={inputStyle} value={form.producto_id} onChange={e => setF('producto_id', e.target.value)}>
-                      <option value="">Sin asignar</option>
+                      <option value="">{t('common.unassigned')}</option>
                       {productos.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label className={labelCls}>Monto (US$)</label>
+                    <label className={labelCls}>{t('devoluciones.amount')}</label>
                     <input className={inputCls} style={inputStyle} type="number" step="0.01" required value={form.monto_usd} onChange={e => setF('monto_usd', e.target.value)} placeholder="0.00" />
                   </div>
                   <div>
-                    <label className={labelCls}>Fecha</label>
+                    <label className={labelCls}>{t('common.date')}</label>
                     <input className={inputCls} style={inputStyle} type="date" required value={form.fecha} onChange={e => setF('fecha', e.target.value)} />
                   </div>
                   <div className="col-span-3">
-                    <label className={labelCls}>Nota</label>
-                    <input className={inputCls} style={inputStyle} value={form.nota} onChange={e => setF('nota', e.target.value)} placeholder="Descripción opcional..." />
+                    <label className={labelCls}>{t('devoluciones.note')}</label>
+                    <input className={inputCls} style={inputStyle} value={form.nota} onChange={e => setF('nota', e.target.value)} placeholder={t('devoluciones.notePlaceholder')} />
                   </div>
                 </div>
                 <motion.button
@@ -185,7 +186,7 @@ export default function Devoluciones() {
                   className="bg-red-600 hover:bg-red-500 text-white rounded-xl px-4 py-2.5 text-sm font-semibold flex items-center gap-2 transition-colors duration-150 disabled:opacity-50"
                   style={{ boxShadow: '0 4px 16px rgba(239,68,68,0.20)' }}
                 >
-                  {saving ? 'Guardando...' : 'Guardar devolución'}
+                  {saving ? t('common.saving') : t('devoluciones.saveReturn')}
                 </motion.button>
               </form>
             </div>
@@ -202,7 +203,7 @@ export default function Devoluciones() {
           style={{ background: '#0D1525', border: '1px solid rgba(59,130,246,0.12)' }}
         >
           <TrendingDown size={32} className="text-slate-500 mx-auto mb-3" />
-          <div className="text-sm text-slate-500">No hay devoluciones registradas.</div>
+          <div className="text-sm text-slate-500">{t('devoluciones.empty')}</div>
         </motion.div>
       ) : (
         <div
@@ -214,10 +215,10 @@ export default function Devoluciones() {
             <table className="w-full" style={{ borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ background: 'rgba(15,23,42,0.6)' }}>
-                  <Th>Fecha</Th>
-                  <Th>Producto</Th>
-                  <Th align="right">Monto</Th>
-                  <Th>Nota</Th>
+                  <Th>{t('devoluciones.table.date')}</Th>
+                  <Th>{t('devoluciones.table.product')}</Th>
+                  <Th align="right">{t('devoluciones.table.amount')}</Th>
+                  <Th>{t('devoluciones.table.note')}</Th>
                   <Th></Th>
                 </tr>
               </thead>

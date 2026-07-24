@@ -1,7 +1,7 @@
 {
-  "name": "queren-fba",
-  "version": "1.0.0",
-  "description": "Control de inversión FBA",
+  "name": "fbatrack",
+  "version": "2.5.0",
+  "description": "Amazon FBA Management",
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -30,7 +30,10 @@
     "@vitejs/plugin-react": "^4.3.1",
     "autoprefixer": "^10.5.3",
     "better-sqlite3": "^12.11.1",
+    "echarts": "^6.1.0",
+    "echarts-for-react": "^3.0.6",
     "framer-motion": "^12.42.2",
+    "i18next": "^26.3.6",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
     "lucide-react": "^0.400.0",
@@ -38,13 +41,14 @@
     "postcss": "^8.5.19",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "react-i18next": "^17.0.11",
     "react-router-dom": "^6.24.0",
     "recharts": "^2.12.7",
     "tailwindcss": "^3.4.19"
   },
   "build": {
-    "appId": "com.queren.fba",
-    "productName": "Queren FBA",
+    "appId": "com.fbatrack.app",
+    "productName": "FBAtrack",
     "npmRebuild": false,
     "asar": true,
     "files": [

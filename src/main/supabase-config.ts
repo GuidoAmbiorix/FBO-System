@@ -1,0 +1,3 @@
+export const SUPABASE_URL = 'https://xbgzesapmhaskbhixlvx.supabase.co'
+export const SUPABASE_ANON_KEY =
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhiZ3plc2FwbWhhc2tiaGl4bHZ4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ2NTA2ODQsImV4cCI6MjEwMDIyNjY4NH0.RVKaH7FrsAbRvzKd48dVM6oBeChLgmMJJnzEZRKJh9w'

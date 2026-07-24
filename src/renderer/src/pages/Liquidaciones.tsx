@@ -2,6 +2,7 @@ import { useEffect, useState, useRef, DragEvent } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Upload, Trash2, ChevronDown, ChevronUp, FileText, X, Loader2, BarChart2, FileDown, CheckSquare, Square } from 'lucide-react'
 import { nUSD } from '../lib/formatters'
+import { useTranslation } from 'react-i18next'
 
 interface Liquidacion {
   id: number
@@ -66,6 +67,7 @@ function pctChange(a: number, b: number): number {
 }
 
 export default function Liquidaciones() {
+  const { t } = useTranslation()
   const [liquidaciones, setLiquidaciones] = useState<Liquidacion[]>([])
   const [loading, setLoading] = useState(true)
   const [importing, setImporting] = useState(false)
@@ -101,7 +103,7 @@ export default function Liquidaciones() {
       const nombre = name.replace(/\.csv$/i, '')
       const result = await window.api.liquidaciones.import(content, nombre, name) as { id: number; count: number }
       if (result.count === 0) {
-        setImportError('No se encontraron filas válidas en el CSV. Verifica que sea un reporte Amazon.')
+        setImportError(t('liquidaciones.noValidRows'))
       }
       load()
     } catch (e: unknown) {
@@ -116,7 +118,7 @@ export default function Liquidaciones() {
     setDragging(false)
     const file = e.dataTransfer.files[0]
     if (!file || !file.name.endsWith('.csv')) {
-      setImportError('Solo se aceptan archivos CSV')
+      setImportError(t('liquidaciones.csvOnly'))
       return
     }
     const content = await file.text()
@@ -137,7 +139,7 @@ export default function Liquidaciones() {
   }
 
   const onDelete = async (id: number, nombre: string) => {
-    if (!confirm(`¿Eliminar la liquidación "${nombre}"? Se eliminarán todas sus transacciones.`)) return
+    if (!confirm(t('liquidaciones.deleteConfirm', { nombre }))) return
     await window.api.liquidaciones.delete(id)
     if (expandedId === id) setExpandedId(null)
     setSeleccionados(s => s.filter(x => x !== id))
@@ -198,7 +200,7 @@ export default function Liquidaciones() {
 
       const doc = new jsPDF()
       doc.setFontSize(18)
-      doc.text(`${data.config.nombre_negocio || 'Queren FBA'} — Reporte FBA`, 14, 22)
+      doc.text(`${data.config.nombre_negocio || 'FBAtrack'} — Reporte FBA`, 14, 22)
       doc.setFontSize(11)
       doc.setTextColor(100)
       doc.text(`Periodo: ${data.liquidacion.nombre}`, 14, 32)
@@ -238,7 +240,7 @@ export default function Liquidaciones() {
         styles: { fontSize: 8 }
       })
 
-      doc.save(`queren-fba-${data.liquidacion.nombre}.pdf`)
+      doc.save(`fbatrack-${data.liquidacion.nombre}.pdf`)
     } catch (err) {
       console.error('PDF error:', err)
     } finally {
@@ -246,13 +248,13 @@ export default function Liquidaciones() {
     }
   }
 
-  const txFiltradas = transacciones.filter(t => {
-    if (filtroTipo !== 'todos' && t.tipo !== filtroTipo) return false
-    if (filtroCategoria !== 'todas' && t.categoria !== filtroCategoria) return false
+  const txFiltradas = transacciones.filter(tx => {
+    if (filtroTipo !== 'todos' && tx.tipo !== filtroTipo) return false
+    if (filtroCategoria !== 'todas' && tx.categoria !== filtroCategoria) return false
     return true
   })
 
-  const categorias = Array.from(new Set(transacciones.map(t => t.categoria).filter(Boolean)))
+  const categorias = Array.from(new Set(transacciones.map(tx => tx.categoria).filter(Boolean)))
 
   if (loading) {
     return (
@@ -275,9 +277,9 @@ export default function Liquidaciones() {
       {/* Header */}
       <div className="flex justify-between items-start mb-6">
         <div>
-          <h1 className="text-xl font-bold text-slate-100 tracking-tight">Liquidaciones Amazon</h1>
+          <h1 className="text-xl font-bold text-slate-100 tracking-tight">{t('liquidaciones.title')}</h1>
           <div className="text-sm text-slate-500 mt-1">
-            {liquidaciones.length} período{liquidaciones.length !== 1 ? 's' : ''} importado{liquidaciones.length !== 1 ? 's' : ''}
+            {liquidaciones.length} {liquidaciones.length !== 1 ? t('liquidaciones.importedPlural') : t('liquidaciones.imported')}
           </div>
         </div>
         <div className="flex gap-2">
@@ -289,7 +291,7 @@ export default function Liquidaciones() {
               style={{ border: '1px solid rgba(59,130,246,0.20)' }}
             >
               <BarChart2 size={14} />
-              Comparar 2 períodos
+              {t('liquidaciones.compare')}
             </motion.button>
           )}
           {comparando && (
@@ -300,7 +302,7 @@ export default function Liquidaciones() {
               style={{ border: '1px solid rgba(59,130,246,0.12)' }}
             >
               <X size={14} />
-              Cancelar
+              {t('liquidaciones.cancelCompare')}
             </motion.button>
           )}
           <motion.button
@@ -310,7 +312,7 @@ export default function Liquidaciones() {
             style={{ boxShadow: '0 4px 16px rgba(59,130,246,0.25)' }}
           >
             <Upload size={14} />
-            Importar CSV
+            {t('liquidaciones.importCSV')}
           </motion.button>
         </div>
       </div>
@@ -330,8 +332,8 @@ export default function Liquidaciones() {
               style={{ border: '1px solid rgba(59,130,246,0.25)' }}
             >
               <div className="text-sm text-slate-400">
-                Selecciona <span className="text-blue-400 font-semibold">2 períodos</span> para comparar
-                {seleccionados.length > 0 && ` · ${seleccionados.length}/2 seleccionados`}
+                {t('liquidaciones.selectTwo')}
+                {seleccionados.length > 0 && ` · ${t('liquidaciones.selected', { count: seleccionados.length })}`}
               </div>
               {seleccionados.length === 2 && (
                 <motion.button
@@ -341,7 +343,7 @@ export default function Liquidaciones() {
                   className="bg-blue-600 hover:bg-blue-500 text-white rounded-xl px-4 py-2 text-sm font-semibold flex items-center gap-2 transition-colors disabled:opacity-50"
                 >
                   {loadingCompare ? <Loader2 size={13} className="animate-spin" /> : <BarChart2 size={13} />}
-                  Ver comparación
+                  {t('liquidaciones.viewComparison')}
                 </motion.button>
               )}
             </div>
@@ -362,20 +364,20 @@ export default function Liquidaciones() {
           >
             <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, #3B82F6, #8B5CF6)' }} />
             <div className="flex items-center justify-between mb-4">
-              <div className="font-semibold text-sm text-slate-100">Comparación de períodos</div>
+              <div className="font-semibold text-sm text-slate-100">{t('liquidaciones.comparison.title')}</div>
               <button onClick={() => setComparacion(null)} className="text-slate-500 hover:text-slate-300">
                 <X size={14} />
               </button>
             </div>
             <div className="grid grid-cols-3 gap-3 text-xs">
-              <div className="text-slate-500 font-medium">Métrica</div>
+              <div className="text-slate-500 font-medium">{t('liquidaciones.comparison.metric')}</div>
               <div className="text-blue-400 font-semibold">{comparacion.a.liquidacion.nombre}</div>
               <div className="text-violet-400 font-semibold">{comparacion.b.liquidacion.nombre}</div>
               {[
-                { label: 'Ingresos brutos', ka: 'total_ingresos', kb: 'total_ingresos' },
-                { label: 'Tarifas Amazon', ka: 'total_tarifas', kb: 'total_tarifas' },
-                { label: 'Neto recibido', ka: 'total_neto', kb: 'total_neto' },
-                { label: 'Núm. pedidos', ka: 'num_pedidos', kb: 'num_pedidos' }
+                { label: t('liquidaciones.comparison.grossIncome'), ka: 'total_ingresos', kb: 'total_ingresos' },
+                { label: t('liquidaciones.comparison.amazonFees'), ka: 'total_tarifas', kb: 'total_tarifas' },
+                { label: t('liquidaciones.comparison.netReceived'), ka: 'total_neto', kb: 'total_neto' },
+                { label: t('liquidaciones.comparison.numOrders'), ka: 'num_pedidos', kb: 'num_pedidos' }
               ].map(row => {
                 const va = (comparacion.a.liquidacion as unknown as Record<string, number>)[row.ka] || 0
                 const vb = (comparacion.b.liquidacion as unknown as Record<string, number>)[row.kb] || 0
@@ -429,17 +431,17 @@ export default function Liquidaciones() {
             >
               <Loader2 size={32} className="text-blue-500 mb-3" />
             </motion.div>
-            <div className="font-semibold text-sm text-blue-400">Importando...</div>
-            <div className="text-xs text-slate-500 mt-1">Procesando transacciones</div>
+            <div className="font-semibold text-sm text-blue-400">{t('liquidaciones.importing')}</div>
+            <div className="text-xs text-slate-500 mt-1">{t('liquidaciones.processingTx')}</div>
           </>
         ) : (
           <>
             <FileText size={32} className="mb-3" style={{ color: dragging ? '#3B82F6' : '#64748B' }} />
             <div className="font-semibold text-sm" style={{ color: dragging ? '#60A5FA' : '#F1F5F9' }}>
-              Arrastra un CSV de Amazon aquí
+              {t('liquidaciones.dropzone')}
             </div>
             <div className="text-xs text-slate-500 mt-1">
-              o haz clic para seleccionar · Reporte de liquidación Amazon
+              {t('liquidaciones.dropzoneSub')}
             </div>
           </>
         )}
@@ -477,7 +479,7 @@ export default function Liquidaciones() {
           style={{ background: '#0D1525', border: '1px solid rgba(59,130,246,0.12)' }}
         >
           <FileText size={32} className="text-slate-500 mx-auto mb-3" />
-          <div className="text-sm text-slate-500">No hay liquidaciones importadas. Sube tu primer CSV de Amazon.</div>
+          <div className="text-sm text-slate-500">{t('liquidaciones.empty')}</div>
         </motion.div>
       ) : (
         <motion.div variants={containerVariants} initial="initial" animate="animate" className="flex flex-col gap-3">
@@ -516,13 +518,13 @@ export default function Liquidaciones() {
                     <div className="flex items-center gap-2.5 flex-wrap">
                       <span className="font-semibold text-sm text-slate-100">{liq.nombre}</span>
                       <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400">
-                        {liq.num_pedidos} pedidos
+                        {t('liquidaciones.orders', { count: liq.num_pedidos })}
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-500 mt-1">
                       {liq.fecha_inicio && liq.fecha_fin
                         ? `${liq.fecha_inicio} → ${liq.fecha_fin}`
-                        : `Subido el ${liq.fecha_subida}`}
+                        : `${t('liquidaciones.uploadedOn')} ${liq.fecha_subida}`}
                       &nbsp;·&nbsp; {liq.archivo}
                     </div>
                   </div>
@@ -530,15 +532,15 @@ export default function Liquidaciones() {
                   {/* Stats */}
                   <div className="flex gap-4 items-center flex-shrink-0">
                     <div className="text-right">
-                      <div className="text-[10px] text-slate-500 mb-0.5">Brutos</div>
+                      <div className="text-[10px] text-slate-500 mb-0.5">{t('liquidaciones.gross')}</div>
                       <div className="font-mono text-xs font-medium text-blue-400">{nUSD(liq.total_ingresos)}</div>
                     </div>
                     <div className="text-right">
-                      <div className="text-[10px] text-slate-500 mb-0.5">Tarifas</div>
+                      <div className="text-[10px] text-slate-500 mb-0.5">{t('liquidaciones.fees')}</div>
                       <div className="font-mono text-xs font-medium text-red-400">{nUSD(liq.total_tarifas)}</div>
                     </div>
                     <div className="text-right">
-                      <div className="text-[10px] text-slate-500 mb-0.5">Neto</div>
+                      <div className="text-[10px] text-slate-500 mb-0.5">{t('liquidaciones.net')}</div>
                       <div className="font-mono text-sm font-semibold text-emerald-400">{nUSD(liq.total_neto)}</div>
                     </div>
 
@@ -589,7 +591,7 @@ export default function Liquidaciones() {
                           >
                             <Loader2 size={14} className="text-blue-500" />
                           </motion.div>
-                          <span className="text-xs text-slate-500">Cargando transacciones...</span>
+                          <span className="text-xs text-slate-500">{t('liquidaciones.loadingTx')}</span>
                         </div>
                       ) : (
                         <>
@@ -598,26 +600,26 @@ export default function Liquidaciones() {
                             className="px-5 py-3 flex gap-3 items-center flex-wrap"
                             style={{ background: 'rgba(15,23,42,0.6)' }}
                           >
-                            <span className="text-[11px] text-slate-500 font-semibold">Filtrar:</span>
+                            <span className="text-[11px] text-slate-500 font-semibold">{t('liquidaciones.filter')}</span>
                             <select
                               value={filtroTipo}
                               onChange={e => setFiltroTipo(e.target.value)}
                               className="text-[11px] rounded-lg px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500/40 bg-slate-900 text-slate-300 border border-slate-700"
                             >
-                              <option value="todos">Todos los tipos</option>
-                              <option value="pedido">Pedidos</option>
-                              <option value="tarifa_servicio">Tarifas de servicio</option>
+                              <option value="todos">{t('liquidaciones.allTypes')}</option>
+                              <option value="pedido">{t('liquidaciones.ordersOnly')}</option>
+                              <option value="tarifa_servicio">{t('liquidaciones.serviceFees')}</option>
                             </select>
                             <select
                               value={filtroCategoria}
                               onChange={e => setFiltroCategoria(e.target.value)}
                               className="text-[11px] rounded-lg px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500/40 bg-slate-900 text-slate-300 border border-slate-700"
                             >
-                              <option value="todas">Todas las categorías</option>
+                              <option value="todas">{t('liquidaciones.allCategories')}</option>
                               {categorias.map(c => <option key={c} value={c}>{c}</option>)}
                             </select>
                             <span className="text-[11px] text-slate-500 ml-auto">
-                              {txFiltradas.length} de {transacciones.length} transacciones
+                              {t('liquidaciones.txCount', { count: txFiltradas.length, total: transacciones.length })}
                             </span>
                           </div>
 
@@ -626,14 +628,14 @@ export default function Liquidaciones() {
                             <table className="w-full" style={{ borderCollapse: 'collapse', fontSize: 11 }}>
                               <thead>
                                 <tr style={{ background: '#0D1525' }}>
-                                  <Th>Fecha</Th>
-                                  <Th>Tipo</Th>
-                                  <Th>Order ID</Th>
-                                  <Th>Producto</Th>
-                                  <Th>Categoría</Th>
-                                  <Th align="right">Cargos</Th>
-                                  <Th align="right">Tarifa Amazon</Th>
-                                  <Th align="right">Total</Th>
+                                  <Th>{t('liquidaciones.table.date')}</Th>
+                                  <Th>{t('liquidaciones.table.type')}</Th>
+                                  <Th>{t('liquidaciones.table.orderId')}</Th>
+                                  <Th>{t('liquidaciones.table.product')}</Th>
+                                  <Th>{t('liquidaciones.table.category')}</Th>
+                                  <Th align="right">{t('liquidaciones.table.charges')}</Th>
+                                  <Th align="right">{t('liquidaciones.table.amazonFee')}</Th>
+                                  <Th align="right">{t('liquidaciones.table.total')}</Th>
                                 </tr>
                               </thead>
                               <tbody>
@@ -650,7 +652,7 @@ export default function Liquidaciones() {
                                           ? 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400'
                                           : 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400'
                                       }>
-                                        {tx.tipo === 'pedido' ? 'Pedido' : 'Tarifa'}
+                                        {tx.tipo === 'pedido' ? t('liquidaciones.typeOrder') : t('liquidaciones.typeFee')}
                                       </span>
                                     </Td>
                                     <Td mono>{tx.order_id || '—'}</Td>
@@ -668,7 +670,7 @@ export default function Liquidaciones() {
                                 {txFiltradas.length > 200 && (
                                   <tr>
                                     <td colSpan={8} className="py-3 text-center text-[11px] text-slate-500">
-                                      Mostrando 200 de {txFiltradas.length} transacciones
+                                      {t('liquidaciones.txLimit', { total: txFiltradas.length })}
                                     </td>
                                   </tr>
                                 )}

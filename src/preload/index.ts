@@ -16,7 +16,8 @@ const api = {
     list: () => ipcRenderer.invoke('productos:list'),
     create: (p: Record<string, unknown>) => ipcRenderer.invoke('productos:create', p),
     update: (id: string, p: Record<string, unknown>) => ipcRenderer.invoke('productos:update', id, p),
-    delete: (id: string) => ipcRenderer.invoke('productos:delete', id)
+    delete: (id: string) => ipcRenderer.invoke('productos:delete', id),
+    nuevoLote: (id: string, unidades: number, notas: string) => ipcRenderer.invoke('productos:nuevo-lote', id, unidades, notas)
   },
   ventas: {
     list: () => ipcRenderer.invoke('ventas:list'),
@@ -37,7 +38,8 @@ const api = {
   retiros: {
     list: () => ipcRenderer.invoke('retiros:list'),
     create: (r: Record<string, unknown>) => ipcRenderer.invoke('retiros:create', r),
-    delete: (id: string) => ipcRenderer.invoke('retiros:delete', id)
+    delete: (id: string) => ipcRenderer.invoke('retiros:delete', id),
+    sumaPorProducto: () => ipcRenderer.invoke('retiros:suma-por-producto')
   },
   dashboard: {
     stats: () => ipcRenderer.invoke('dashboard:stats')
@@ -71,6 +73,24 @@ const api = {
     product: (asin: string, domain?: string) => ipcRenderer.invoke('api:keepa-product', asin, domain),
     search: (term: string, domain?: string) => ipcRenderer.invoke('api:keepa-search', term, domain),
     tokens: () => ipcRenderer.invoke('api:keepa-tokens')
+  },
+  license: {
+    check: () => ipcRenderer.invoke('license:check'),
+    activate: (key: string) => ipcRenderer.invoke('license:activate', key),
+    getMachineId: () => ipcRenderer.invoke('license:get-machine-id'),
+    startTrial: () => ipcRenderer.invoke('license:start-trial')
+  },
+  reembolsos: {
+    list: () => ipcRenderer.invoke('reembolsos:list'),
+    create: (r: Record<string, unknown>) => ipcRenderer.invoke('reembolsos:create', r),
+    update: (id: string, r: Record<string, unknown>) => ipcRenderer.invoke('reembolsos:update', id, r),
+    delete: (id: string) => ipcRenderer.invoke('reembolsos:delete', id),
+    stats: () => ipcRenderer.invoke('reembolsos:stats')
+  },
+  capitalRiesgo: () => ipcRenderer.invoke('analytics:capital-riesgo'),
+  cortes: {
+    list: () => ipcRenderer.invoke('cortes:list'),
+    crear: (productoId: string) => ipcRenderer.invoke('cortes:crear', productoId)
   }
 }
 

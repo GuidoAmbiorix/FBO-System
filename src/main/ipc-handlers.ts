@@ -72,10 +72,18 @@ export function registerHandlers(db: Database.Database): void {
     const id = uid()
     const now = new Date().toISOString().slice(0, 10)
     db.prepare(`
-      INSERT INTO productos (id, nombre, alias, codigos, unidades, costo_dop, peso_kg, region, etiqueta_usd, envio_manual_dop, precio_venta_usd, desc_amazon_usd, estado, fecha_cierre, creado_en)
-      VALUES (@id, @nombre, @alias, @codigos, @unidades, @costo_dop, @peso_kg, @region, @etiqueta_usd, @envio_manual_dop, @precio_venta_usd, @desc_amazon_usd, @estado, @fecha_cierre, @creado_en)
-    `).run({ id, creado_en: now, estado: 'abierto', fecha_cierre: '', alias: '', codigos: '', envio_manual_dop: 0, ...p })
+      INSERT INTO productos (id, nombre, alias, codigos, unidades, costo_dop, peso_kg, region, etiqueta_usd, envio_manual_dop, precio_venta_usd, desc_amazon_usd, estado, fecha_cierre, lote_desde_fecha, creado_en)
+      VALUES (@id, @nombre, @alias, @codigos, @unidades, @costo_dop, @peso_kg, @region, @etiqueta_usd, @envio_manual_dop, @precio_venta_usd, @desc_amazon_usd, @estado, @fecha_cierre, @lote_desde_fecha, @creado_en)
+    `).run({ id, creado_en: now, estado: 'abierto', fecha_cierre: '', lote_desde_fecha: now, alias: '', codigos: '', envio_manual_dop: 0, ...p })
     return id
+  })
+
+  ipcMain.handle('productos:nuevo-lote', (_e, id: string, unidades: number, notas: string) => {
+    const now = new Date().toISOString().slice(0, 10)
+    db.prepare(`
+      UPDATE productos SET estado = 'abierto', unidades = ?, lote_desde_fecha = ?, fecha_cierre = '', notas = ? WHERE id = ?
+    `).run(unidades, now, notas, id)
+    return true
   })
   ipcMain.handle('productos:update', (_e, id: string, p: Record<string, unknown>) => {
     const fields = Object.keys(p).map(k => `${k} = @${k}`).join(', ')
@@ -147,12 +155,18 @@ export function registerHandlers(db: Database.Database): void {
   })
   ipcMain.handle('retiros:create', (_e, r: Record<string, unknown>) => {
     const id = uid()
-    db.prepare('INSERT INTO retiros (id, monto_usd, fecha, nota) VALUES (@id, @monto_usd, @fecha, @nota)').run({ id, nota: '', ...r })
+    db.prepare('INSERT INTO retiros (id, monto_usd, fecha, nota, producto_id) VALUES (@id, @monto_usd, @fecha, @nota, @producto_id)').run({ id, nota: '', producto_id: '', ...r })
     return id
   })
   ipcMain.handle('retiros:delete', (_e, id: string) => {
     db.prepare('DELETE FROM retiros WHERE id = ?').run(id)
     return true
+  })
+  ipcMain.handle('retiros:suma-por-producto', () => {
+    const rows = db.prepare('SELECT producto_id, SUM(monto_usd) as total FROM retiros WHERE producto_id != \'\' GROUP BY producto_id').all() as { producto_id: string; total: number }[]
+    const map: Record<string, number> = {}
+    for (const r of rows) map[r.producto_id] = r.total
+    return map
   })
 
   // ANALYTICS
@@ -187,14 +201,16 @@ export function registerHandlers(db: Database.Database): void {
     const productos = db.prepare('SELECT * FROM productos').all() as Record<string, unknown>[]
     const result = productos.map((p) => {
       const aliases = [p.nombre as string, ...((p.alias as string) || '').split(',').map((a: string) => a.trim())].filter(Boolean)
+      const desdeDate = (p.lote_desde_fecha as string) || ''
       let vendidas = 0
       let primerVenta: string | null = null
       if (aliases.length > 0) {
         const likeConditions = aliases.map(() => 'LOWER(producto_texto) LIKE ?').join(' OR ')
+        const fechaCond = desdeDate ? ` AND fecha >= '${desdeDate}'` : ''
         const params = aliases.map((a: string) => `%${a.toLowerCase()}%`)
-        const row = db.prepare(`SELECT COUNT(*) as n FROM transacciones WHERE tipo='pedido' AND (${likeConditions})`).get(...params) as { n: number } | undefined
+        const row = db.prepare(`SELECT COUNT(*) as n FROM transacciones WHERE tipo='pedido'${fechaCond} AND (${likeConditions})`).get(...params) as { n: number } | undefined
         vendidas = row?.n || 0
-        const primerRow = db.prepare(`SELECT MIN(fecha) as f FROM transacciones WHERE tipo='pedido' AND (${likeConditions})`).get(...params) as { f: string | null } | undefined
+        const primerRow = db.prepare(`SELECT MIN(fecha) as f FROM transacciones WHERE tipo='pedido'${fechaCond} AND (${likeConditions})`).get(...params) as { f: string | null } | undefined
         primerVenta = primerRow?.f || null
       }
       return { ...p, vendidas_tx: vendidas, primera_venta: primerVenta }
@@ -211,15 +227,17 @@ export function registerHandlers(db: Database.Database): void {
 
     return productos.map(p => {
       const aliases = [p.nombre as string, ...((p.alias as string) || '').split(',').map((a: string) => a.trim())].filter(Boolean)
+      const desdeDate = (p.lote_desde_fecha as string) || ''
 
       let ingresosReales = 0
       let numPedidos = 0
 
       if (aliases.length > 0) {
         const likeConditions = aliases.map(() => 'LOWER(producto_texto) LIKE ?').join(' OR ')
+        const fechaCond = desdeDate ? ` AND fecha >= '${desdeDate}'` : ''
         const params = aliases.map((a: string) => `%${a.toLowerCase()}%`)
         const row = db.prepare(
-          `SELECT SUM(CASE WHEN tipo='pedido' THEN total ELSE 0 END) as ingresos, COUNT(CASE WHEN tipo='pedido' THEN 1 END) as pedidos FROM transacciones WHERE (${likeConditions})`
+          `SELECT SUM(CASE WHEN tipo='pedido' THEN total ELSE 0 END) as ingresos, COUNT(CASE WHEN tipo='pedido' THEN 1 END) as pedidos FROM transacciones WHERE (${likeConditions})${fechaCond}`
         ).get(...params) as { ingresos: number | null; pedidos: number } | undefined
         ingresosReales = row?.ingresos || 0
         numPedidos = row?.pedidos || 0
@@ -407,5 +425,177 @@ export function registerHandlers(db: Database.Database): void {
     const cfg = getKeepaConfig()
     if (!cfg) throw new Error('Keepa not configured')
     return keepa.getTokenStatus(cfg)
+  })
+
+  // ─── REEMBOLSOS ───────────────────────────────────────────
+  ipcMain.handle('reembolsos:list', () => {
+    return db.prepare('SELECT * FROM reembolsos ORDER BY fecha_limite ASC').all()
+  })
+
+  ipcMain.handle('reembolsos:create', (_e, r: Record<string, unknown>) => {
+    const id = uid()
+    const now = new Date().toISOString().slice(0, 10)
+    // Calculate deadline based on type
+    const fechaIncidente = r.fecha_incidente as string
+    const tipo = r.tipo as string
+    let diasLimite = 18 * 30 // 18 months default (lost/damaged FBA)
+    if (tipo === 'devolucion_no_reembolsada') diasLimite = 60
+    if (tipo === 'cobro_incorrecto') diasLimite = 90
+    const fechaLimite = r.fecha_limite as string || new Date(new Date(fechaIncidente).getTime() + diasLimite * 86400000).toISOString().slice(0, 10)
+    db.prepare(`
+      INSERT INTO reembolsos (id, producto_id, producto_nombre, tipo, unidades, monto_estimado_usd, monto_recibido_usd, fecha_incidente, fecha_limite, estado, notas, creado_en)
+      VALUES (@id, @producto_id, @producto_nombre, @tipo, @unidades, @monto_estimado_usd, @monto_recibido_usd, @fecha_incidente, @fecha_limite, @estado, @notas, @creado_en)
+    `).run({
+      id, creado_en: now, estado: 'pendiente', monto_recibido_usd: 0, notas: '',
+      producto_id: null, producto_nombre: '', ...r, fecha_limite: fechaLimite
+    })
+    return id
+  })
+
+  ipcMain.handle('reembolsos:update', (_e, id: string, r: Record<string, unknown>) => {
+    const fields = Object.keys(r).map(k => `${k} = @${k}`).join(', ')
+    db.prepare(`UPDATE reembolsos SET ${fields} WHERE id = @id`).run({ ...r, id })
+    return true
+  })
+
+  ipcMain.handle('reembolsos:delete', (_e, id: string) => {
+    db.prepare('DELETE FROM reembolsos WHERE id = ?').run(id)
+    return true
+  })
+
+  ipcMain.handle('reembolsos:stats', () => {
+    const all = db.prepare('SELECT * FROM reembolsos').all() as Record<string, number | string>[]
+    const hoy = new Date().toISOString().slice(0, 10)
+    const en30dias = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
+    const pendientes = all.filter(r => r.estado === 'pendiente')
+    const proximosAVencer = pendientes.filter(r => (r.fecha_limite as string) <= en30dias)
+    const vencidos = pendientes.filter(r => (r.fecha_limite as string) < hoy)
+    const totalEstimado = pendientes.reduce((a, r) => a + (r.monto_estimado_usd as number), 0)
+    const totalRecibido = all.filter(r => r.estado === 'recibido').reduce((a, r) => a + (r.monto_recibido_usd as number), 0)
+    return { total: all.length, pendientes: pendientes.length, proximosAVencer: proximosAVencer.length, vencidos: vencidos.length, totalEstimado, totalRecibido }
+  })
+
+  // ─── CORTES (historial de lotes) ──────────────────────────
+  ipcMain.handle('cortes:list', () => {
+    return db.prepare('SELECT * FROM cortes ORDER BY fecha DESC').all()
+  })
+
+  ipcMain.handle('cortes:crear', (_e, productoId: string) => {
+    const config = db.prepare('SELECT clave, valor FROM config').all() as { clave: string; valor: string }[]
+    const cfg = Object.fromEntries(config.map(r => [r.clave, r.valor]))
+    const tasa = parseFloat(cfg.tasa_usd_dop || '60')
+    const pRetiro = parseFloat(cfg.reparto_retiro || '40') / 100
+    const pReinv = parseFloat(cfg.reparto_reinv || '40') / 100
+    const pReserva = parseFloat(cfg.reparto_reserva || '20') / 100
+
+    const p = db.prepare('SELECT * FROM productos WHERE id = ?').get(productoId) as Record<string, unknown> | undefined
+    if (!p) return { ok: false, message: 'Producto no encontrado' }
+
+    // Count vendidas via transacciones alias-matching, scoped to current lote
+    const aliases = [p.nombre as string, ...((p.alias as string) || '').split(',').map((a: string) => a.trim())].filter(Boolean)
+    const desdeDate = (p.lote_desde_fecha as string) || ''
+    let vendidas = 0
+    let ingresosReales = 0
+    if (aliases.length > 0) {
+      const likeConditions = aliases.map(() => 'LOWER(producto_texto) LIKE ?').join(' OR ')
+      const fechaCond = desdeDate ? ` AND fecha >= '${desdeDate}'` : ''
+      const params = aliases.map((a: string) => `%${a.toLowerCase()}%`)
+      const row = db.prepare(`SELECT COUNT(*) as n, SUM(CASE WHEN tipo='pedido' THEN total ELSE 0 END) as ingresos FROM transacciones WHERE tipo='pedido'${fechaCond} AND (${likeConditions})`).get(...params) as { n: number; ingresos: number | null }
+      vendidas = row?.n || 0
+      ingresosReales = row?.ingresos || 0
+    }
+
+    const unidades = p.unidades as number
+    if (vendidas < unidades) return { ok: false, message: `Stock incompleto: ${vendidas}/${unidades} vendidas` }
+
+    // Calc inversion
+    const costoProdUSD = tasa > 0 ? (p.costo_dop as number) / tasa : 0
+    const envioUSD = envioUSDFromProducto(p, tasa)
+    const inversionUSD = costoProdUSD + envioUSD + (p.etiqueta_usd as number)
+
+    const gananciaUSD = ingresosReales - inversionUSD
+    const montoRetiro = gananciaUSD * pRetiro
+    const montoReinv = gananciaUSD * pReinv
+    const montoReserva = gananciaUSD * pReserva
+
+    const id = uid()
+    const now = new Date().toISOString().slice(0, 10)
+
+    const tx = db.transaction(() => {
+      // Insert corte
+      db.prepare(`
+        INSERT INTO cortes (id, producto_id, producto_nombre, fecha, unidades, vendidas, ingresos_usd, inversion_usd, ganancia_usd, monto_retiro_usd, monto_reinv_usd, monto_reserva_usd, notas, creado_en)
+        VALUES (@id, @producto_id, @producto_nombre, @fecha, @unidades, @vendidas, @ingresos_usd, @inversion_usd, @ganancia_usd, @monto_retiro_usd, @monto_reinv_usd, @monto_reserva_usd, @notas, @creado_en)
+      `).run({
+        id,
+        producto_id: productoId,
+        producto_nombre: p.nombre as string,
+        fecha: now,
+        unidades,
+        vendidas,
+        ingresos_usd: ingresosReales,
+        inversion_usd: inversionUSD,
+        ganancia_usd: gananciaUSD,
+        monto_retiro_usd: montoRetiro,
+        monto_reinv_usd: montoReinv,
+        monto_reserva_usd: montoReserva,
+        notas: '',
+        creado_en: now
+      })
+
+      // Insert retiro linked to product
+      const retiroId = uid()
+      db.prepare('INSERT INTO retiros (id, monto_usd, fecha, nota, producto_id) VALUES (@id, @monto_usd, @fecha, @nota, @producto_id)').run({
+        id: retiroId,
+        monto_usd: montoRetiro,
+        fecha: now,
+        nota: `Corte de lote — ${p.nombre as string}`,
+        producto_id: productoId
+      })
+
+      // Close the lote
+      db.prepare("UPDATE productos SET estado = 'cerrado', fecha_cierre = ? WHERE id = ?").run(now, productoId)
+    })
+
+    tx()
+    return {
+      ok: true,
+      corteId: id,
+      gananciaUSD,
+      montoRetiro,
+      montoReinv,
+      montoReserva
+    }
+  })
+
+  // ─── CAPITAL EN RIESGO ────────────────────────────────────
+  ipcMain.handle('analytics:capital-riesgo', () => {
+    const config = db.prepare('SELECT clave, valor FROM config').all() as { clave: string; valor: string }[]
+    const cfg = Object.fromEntries(config.map(r => [r.clave, r.valor]))
+    const tasa = parseFloat(cfg.tasa_usd_dop || '60')
+    const productos = db.prepare("SELECT * FROM productos WHERE estado = 'abierto'").all() as Record<string, number | string>[]
+
+    const capitalPorProducto = productos.map(p => {
+      const aliases = [p.nombre as string, ...((p.alias as string) || '').split(',').map((a: string) => a.trim())].filter(Boolean)
+      const desdeDate = (p.lote_desde_fecha as string) || ''
+      let vendidas = 0
+      if (aliases.length > 0) {
+        const likeConditions = aliases.map(() => 'LOWER(producto_texto) LIKE ?').join(' OR ')
+        const fechaCond = desdeDate ? ` AND fecha >= '${desdeDate}'` : ''
+        const params = aliases.map((a: string) => `%${a.toLowerCase()}%`)
+        const row = db.prepare(`SELECT COUNT(*) as n FROM transacciones WHERE tipo='pedido'${fechaCond} AND (${likeConditions})`).get(...params) as { n: number }
+        vendidas = row?.n || 0
+      }
+      const restantes = Math.max((p.unidades as number) - vendidas, 0)
+      const costoProdUSD = tasa > 0 ? (p.costo_dop as number) / tasa : 0
+      const envioUSD = envioUSDFromProducto(p as Record<string, unknown>, tasa)
+      const invTotal = costoProdUSD + envioUSD + (p.etiqueta_usd as number)
+      const invUnit = (p.unidades as number) > 0 ? invTotal / (p.unidades as number) : 0
+      const capitalFrozen = invUnit * restantes
+      return { nombre: p.nombre, restantes, invUnit, capitalFrozen }
+    })
+
+    const totalCapitalFrozen = capitalPorProducto.reduce((a, p) => a + p.capitalFrozen, 0)
+    return { totalCapitalFrozen, porProducto: capitalPorProducto }
   })
 }

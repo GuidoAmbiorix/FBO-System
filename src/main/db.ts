@@ -118,12 +118,56 @@ function runMigrations(db: Database.Database): void {
   // Insert default config if not exists
   const insertConfig = db.prepare('INSERT OR IGNORE INTO config (clave, valor) VALUES (?, ?)')
   insertConfig.run('tasa_usd_dop', '60.00')
-  insertConfig.run('nombre_negocio', 'Mi negocio FBA')
+  insertConfig.run('nombre_negocio', 'My FBA Business')
   insertConfig.run('reparto_retiro', '40')
   insertConfig.run('reparto_reinv', '40')
   insertConfig.run('reparto_reserva', '20')
+  insertConfig.run('idioma', 'en')
+
+  // Migration: update Spanish default business name to English
+  db.prepare("UPDATE config SET valor = 'My FBA Business' WHERE clave = 'nombre_negocio' AND valor = 'Mi negocio FBA'").run()
 
   // Migration: add new columns to productos (P2, P8)
   try { db.exec('ALTER TABLE productos ADD COLUMN stock_alerta INTEGER DEFAULT 10') } catch {}
   try { db.exec('ALTER TABLE productos ADD COLUMN notas TEXT DEFAULT \'\'') } catch {}
+  try { db.exec('ALTER TABLE retiros ADD COLUMN producto_id TEXT DEFAULT \'\'') } catch {}
+  try { db.exec("ALTER TABLE productos ADD COLUMN lote_desde_fecha TEXT DEFAULT ''") } catch {}
+
+  // Migration: reembolsos table
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS reembolsos (
+      id TEXT PRIMARY KEY,
+      producto_id TEXT REFERENCES productos(id),
+      producto_nombre TEXT DEFAULT '',
+      tipo TEXT NOT NULL,
+      unidades INTEGER DEFAULT 1,
+      monto_estimado_usd REAL DEFAULT 0,
+      monto_recibido_usd REAL DEFAULT 0,
+      fecha_incidente TEXT NOT NULL,
+      fecha_limite TEXT NOT NULL,
+      estado TEXT DEFAULT 'pendiente',
+      notas TEXT DEFAULT '',
+      creado_en TEXT NOT NULL
+    );
+  `)
+
+  // Migration: cortes table (lote closure snapshots)
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS cortes (
+      id TEXT PRIMARY KEY,
+      producto_id TEXT REFERENCES productos(id),
+      producto_nombre TEXT NOT NULL,
+      fecha TEXT NOT NULL,
+      unidades INTEGER DEFAULT 0,
+      vendidas INTEGER DEFAULT 0,
+      ingresos_usd REAL DEFAULT 0,
+      inversion_usd REAL DEFAULT 0,
+      ganancia_usd REAL DEFAULT 0,
+      monto_retiro_usd REAL DEFAULT 0,
+      monto_reinv_usd REAL DEFAULT 0,
+      monto_reserva_usd REAL DEFAULT 0,
+      notas TEXT DEFAULT '',
+      creado_en TEXT NOT NULL
+    );
+  `)
 }
